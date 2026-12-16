@@ -208,17 +208,7 @@ function AdminWorkspace({ onNavigateToPublic }: { onNavigateToPublic: () => void
         ...data.pengaturan,
         hariLiburMingguan: nextAturan.hariLiburMingguan,
         liburKhusus: nextAturan.liburKhusus,
-        masukKhusus: nextAturan.masukKhusus,
-      },
-    });
-  };
-
-  const handleToggleTampilkanKategori = (aktif: boolean) => {
-    persistData({
-      ...data,
-      pengaturan: {
-        ...data.pengaturan,
-        tampilkanKategori: aktif,
+        masukKhusus: [],
       },
     });
   };
@@ -282,6 +272,16 @@ function AdminWorkspace({ onNavigateToPublic }: { onNavigateToPublic: () => void
     notify('success', 'Restore dibatalkan. Data sebelumnya telah dikembalikan.');
   };
 
+  const handleSaveBoardName = (namaBaru: string) => {
+    persistData({
+      ...data,
+      pengaturan: {
+        ...data.pengaturan,
+        namaPapan: namaBaru,
+      },
+    });
+  };
+
   const handleSaveReportTitle = (judulBaru: string) => {
     persistData({
       ...data,
@@ -337,10 +337,10 @@ function AdminWorkspace({ onNavigateToPublic }: { onNavigateToPublic: () => void
           onChangePegawai={handleChangePegawai}
           onUpdateCategoriesAndEmployees={handleUpdateCategoriesAndEmployees}
           onChangeAturanLibur={handleChangeAturanLibur}
-          onToggleTampilkanKategori={handleToggleTampilkanKategori}
           onBackupCompleted={handleBackupCompleted}
           onApplyRestore={handleApplyRestore}
           onUndoRestore={handleUndoRestore}
+          onSaveBoardName={handleSaveBoardName}
           onSaveReportTitle={handleSaveReportTitle}
           onChangePassword={handleChangePassword}
           onMarkPublished={handleMarkPublished}

@@ -9,8 +9,11 @@ import {
   verifyPassword,
 } from '../auth';
 
+import { DEFAULT_NAMA_PAPAN } from '../storage';
+
 interface SettingsManagerProps {
   pengaturan: Pengaturan;
+  onSaveBoardName: (namaBaru: string) => void;
   onSaveReportTitle: (judulBaru: string) => void;
   onChangePassword: (newSalt: string, newHash: string) => void;
   onNotify: (type: ToastType, text: string) => void;
@@ -18,10 +21,12 @@ interface SettingsManagerProps {
 
 export function SettingsManager({
   pengaturan,
+  onSaveBoardName,
   onSaveReportTitle,
   onChangePassword,
   onNotify,
 }: SettingsManagerProps) {
+  const [namaPapan, setNamaPapan] = useState(pengaturan.namaPapan);
   const [judulLaporan, setJudulLaporan] = useState(pengaturan.judulLaporan);
 
   const [oldPassword, setOldPassword] = useState('');
@@ -32,8 +37,29 @@ export function SettingsManager({
   const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
 
   useEffect(() => {
+    setNamaPapan(pengaturan.namaPapan);
+  }, [pengaturan.namaPapan]);
+
+  useEffect(() => {
     setJudulLaporan(pengaturan.judulLaporan);
   }, [pengaturan.judulLaporan]);
+
+  const handleSaveBoardName = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = namaPapan.trim();
+    if (!cleaned) {
+      onNotify('error', 'Nama papan tidak boleh kosong.');
+      return;
+    }
+    onSaveBoardName(cleaned);
+    onNotify('success', 'Nama papan berhasil disimpan.');
+  };
+
+  const handleResetBoardName = () => {
+    setNamaPapan(DEFAULT_NAMA_PAPAN);
+    onSaveBoardName(DEFAULT_NAMA_PAPAN);
+    onNotify('info', `Nama papan dikembalikan ke "${DEFAULT_NAMA_PAPAN}".`);
+  };
 
   const handleSaveTitle = (e: React.FormEvent) => {
     e.preventDefault();
@@ -101,11 +127,55 @@ export function SettingsManager({
 
   return (
     <div className="space-y-6">
+      {/* Pengaturan Nama Papan (Header Papan Publik) */}
+      <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">Pengaturan Nama Papan</h2>
+            <p className="mt-1 text-sm text-slate-600">
+              Nama ini ditampilkan pada bilah atas Papan Publik (bawaan:{' '}
+              <span className="font-medium text-slate-800">{DEFAULT_NAMA_PAPAN}</span>). Publikasikan
+              ulang setelah mengubah agar tampil di Papan Publik.
+            </p>
+          </div>
+          {pengaturan.namaPapan !== DEFAULT_NAMA_PAPAN && (
+            <button
+              type="button"
+              onClick={handleResetBoardName}
+              className="min-h-10 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+            >
+              Kembalikan Default
+            </button>
+          )}
+        </div>
+
+        <form onSubmit={handleSaveBoardName} className="mt-4 flex flex-col gap-3 sm:flex-row">
+          <label htmlFor="nama-papan" className="sr-only">
+            Nama Papan
+          </label>
+          <input
+            id="nama-papan"
+            type="text"
+            value={namaPapan}
+            onChange={(e) => setNamaPapan(e.target.value)}
+            placeholder={DEFAULT_NAMA_PAPAN}
+            className="min-h-11 flex-1 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+          />
+          <button
+            type="submit"
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-slate-900 px-5 py-2 text-sm font-medium text-white transition-colors hover:bg-slate-800 whitespace-nowrap shrink-0"
+          >
+            <Save className="h-4 w-4" />
+            <span>Simpan Nama Papan</span>
+          </button>
+        </form>
+      </section>
+
       {/* Pengaturan Judul Laporan */}
       <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
         <h2 className="text-base font-semibold text-slate-900">Pengaturan Judul Laporan</h2>
         <p className="mt-1 text-sm text-slate-600">
-          Judul ini ditampilkan di bagian atas papan kehadiran dan pada baris pertama laporan
+          Judul ini ditampilkan di bagian atas daftar kehadiran dan pada baris pertama laporan
           WhatsApp.
         </p>
 

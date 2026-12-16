@@ -56,6 +56,46 @@ export function isValidDateOnlyString(value: unknown): value is string {
 }
 
 /**
+ * Memformat string tanggal ISO ('YYYY-MM-DD') menjadi 'DD / MM / YYYY'.
+ */
+export function formatTanggalDMY(isoDate: string | null | undefined, compact = false): string {
+  if (!isoDate) return '';
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
+  if (!match) return '';
+  const [, year, month, day] = match;
+  return compact ? `${day}/${month}/${year}` : `${day} / ${month} / ${year}`;
+}
+
+/**
+ * Mengurai teks berformat DD/MM/YYYY (atau DD / MM / YYYY atau DD-MM-YYYY)
+ * menjadi string ISO 'YYYY-MM-DD' yang valid, atau null jika tidak valid.
+ */
+export function parseTanggalDMY(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  let dayStr: string;
+  let monthStr: string;
+  let yearStr: string;
+
+  const sepMatch = /^(\d{1,2})\s*[/-]\s*(\d{1,2})\s*[/-]\s*(\d{4})$/.exec(trimmed);
+  if (sepMatch) {
+    dayStr = sepMatch[1].padStart(2, '0');
+    monthStr = sepMatch[2].padStart(2, '0');
+    yearStr = sepMatch[3];
+  } else {
+    const digitsOnly = trimmed.replace(/\D/g, '');
+    if (digitsOnly.length !== 8) return null;
+    dayStr = digitsOnly.slice(0, 2);
+    monthStr = digitsOnly.slice(2, 4);
+    yearStr = digitsOnly.slice(4, 8);
+  }
+
+  const iso = `${yearStr}-${monthStr}-${dayStr}`;
+  return isValidDateOnlyString(iso) ? iso : null;
+}
+
+/**
  * Menghitung hari dalam seminggu (0 = Minggu .. 6 = Sabtu) langsung dari
  * string tanggal 'YYYY-MM-DD' menggunakan kalender UTC sehingga tidak
  * terpengaruh zona waktu perangkat.
@@ -152,20 +192,15 @@ export function formatTanggalDenganHariID(dateStr: string): string {
  * berdasarkan string tanggal WITA ('YYYY-MM-DD') dan aturan hari libur.
  *
  * Urutan prioritas:
- * 1. Tanggal ada di masukKhusus -> hari kerja
- * 2. Tanggal ada di liburKhusus -> libur (alasan = nama libur khusus)
- * 3. Hari dalam seminggu ada di hariLiburMingguan -> libur (alasan = nama hari Indonesia)
- * 4. Selain itu -> hari kerja
+ * 1. Tanggal ada di liburKhusus -> libur (alasan = nama libur khusus)
+ * 2. Hari dalam seminggu ada di hariLiburMingguan -> libur (alasan = nama hari Indonesia)
+ * 3. Selain itu -> hari kerja
  */
 export function statusHari(
   tanggalWITA: string,
   pengaturan: AturanHariLibur
 ): StatusHariResult {
   const tanggal = tanggalWITA.trim();
-
-  if (pengaturan.masukKhusus.some((item) => item.tanggal === tanggal)) {
-    return { libur: false, alasan: null };
-  }
 
   const liburKhususCocok = pengaturan.liburKhusus.find((item) => item.tanggal === tanggal);
   if (liburKhususCocok) {

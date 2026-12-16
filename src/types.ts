@@ -31,6 +31,7 @@ export interface StatusHariResult {
 }
 
 export interface Pengaturan extends AturanHariLibur {
+  namaPapan: string;
   judulLaporan: string;
   tampilkanKategori: boolean;
   adminUser: string;
@@ -80,6 +81,7 @@ export interface PegawaiPublik {
 }
 
 export interface SnapshotPublikPayload extends AturanHariLibur {
+  namaPapan: string;
   judul: string;
   tampilkanKategori: boolean;
   pegawai: PegawaiPublik[];

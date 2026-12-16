@@ -283,11 +283,9 @@ export function BackupRestoreManager({
                 </dd>
               </div>
               <div>
-                <dt className="text-xs text-slate-500">Kategori di Papan Publik</dt>
+                <dt className="text-xs text-slate-500">Nama Papan</dt>
                 <dd className="mt-0.5 font-medium text-slate-800">
-                  {preview.data.pengaturan.tampilkanKategori
-                    ? 'Ditampilkan (Sakit/Cuti/Tugas Luar)'
-                    : 'Disembunyikan (hanya "Tidak Hadir")'}
+                  {preview.data.pengaturan.namaPapan}
                 </dd>
               </div>
               <div className="sm:col-span-2">
@@ -295,7 +293,7 @@ export function BackupRestoreManager({
                 <dd className="mt-0.5 text-xs text-slate-700 tabular-nums">
                   {preview.migratedFromV1
                     ? 'File backup versi 1 — otomatis dimigrasi ke versi 2 dengan libur bawaan Sabtu & Minggu.'
-                    : `Libur mingguan: ${preview.data.pengaturan.hariLiburMingguan.length} hari · Libur khusus: ${preview.data.pengaturan.liburKhusus.length} tanggal · Masuk khusus: ${preview.data.pengaturan.masukKhusus.length} tanggal.`}
+                    : `Libur mingguan: ${preview.data.pengaturan.hariLiburMingguan.length} hari · Libur khusus: ${preview.data.pengaturan.liburKhusus.length} tanggal.`}
                 </dd>
               </div>
             </dl>

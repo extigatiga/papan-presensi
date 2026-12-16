@@ -48,10 +48,10 @@ interface AdminPanelViewProps {
   onChangePegawai: (nextPegawai: Pegawai[]) => void;
   onUpdateCategoriesAndEmployees: (nextCategories: string[], nextPegawai?: Pegawai[]) => void;
   onChangeAturanLibur: (nextAturan: AturanHariLibur) => void;
-  onToggleTampilkanKategori: (aktif: boolean) => void;
   onBackupCompleted: (backupIso: string) => DataAplikasi;
   onApplyRestore: (restoredData: DataAplikasi, includeAdminAccount: boolean) => void;
   onUndoRestore: () => void;
+  onSaveBoardName: (namaBaru: string) => void;
   onSaveReportTitle: (judulBaru: string) => void;
   onChangePassword: (newSalt: string, newHash: string) => void;
   onMarkPublished: (waktuIso: string) => void;
@@ -80,10 +80,10 @@ export function AdminPanelView({
   onChangePegawai,
   onUpdateCategoriesAndEmployees,
   onChangeAturanLibur,
-  onToggleTampilkanKategori,
   onBackupCompleted,
   onApplyRestore,
   onUndoRestore,
+  onSaveBoardName,
   onSaveReportTitle,
   onChangePassword,
   onMarkPublished,
@@ -410,7 +410,6 @@ export function AdminPanelView({
             data={data}
             statusPublikasi={statusPublikasi}
             adaPerubahanBelumDipublikasikan={adaPerubahanBelumDipublikasikan}
-            onToggleTampilkanKategori={onToggleTampilkanKategori}
             onMarkPublished={onMarkPublished}
             onNotify={onNotify}
           />
@@ -447,6 +446,7 @@ export function AdminPanelView({
         {activeTab === 'pengaturan' && (
           <SettingsManager
             pengaturan={data.pengaturan}
+            onSaveBoardName={onSaveBoardName}
             onSaveReportTitle={onSaveReportTitle}
             onChangePassword={onChangePassword}
             onNotify={onNotify}

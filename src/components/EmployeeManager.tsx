@@ -10,6 +10,7 @@ import {
 import type { Pegawai, ToastType } from '../types';
 import { generateId } from '../storage';
 import { ConfirmDialog } from './ConfirmDialog';
+import { DateInputID } from './DateInputID';
 
 interface DragState {
   id: string;
@@ -528,16 +529,15 @@ export function EmployeeManager({
                             >
                               Tanggal Awal
                             </label>
-                            <input
+                            <DateInputID
                               id={`tgl-awal-${pegawai.id}`}
-                              type="date"
                               value={pegawai.tanggalAwal ?? ''}
-                              onChange={(e) =>
+                              onChange={(iso) =>
                                 updateEmployee(pegawai.id, {
-                                  tanggalAwal: e.target.value === '' ? null : e.target.value,
+                                  tanggalAwal: iso === '' ? null : iso,
                                 })
                               }
-                              className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums focus:border-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+                              ariaLabel={`Tanggal awal absen ${pegawai.nama || 'pegawai'}`}
                             />
                           </div>
 
@@ -548,17 +548,16 @@ export function EmployeeManager({
                             >
                               Tanggal Akhir
                             </label>
-                            <input
+                            <DateInputID
                               id={`tgl-akhir-${pegawai.id}`}
-                              type="date"
                               min={pegawai.tanggalAwal ?? undefined}
                               value={pegawai.tanggalAkhir ?? ''}
-                              onChange={(e) =>
+                              onChange={(iso) =>
                                 updateEmployee(pegawai.id, {
-                                  tanggalAkhir: e.target.value === '' ? null : e.target.value,
+                                  tanggalAkhir: iso === '' ? null : iso,
                                 })
                               }
-                              className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums focus:border-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+                              ariaLabel={`Tanggal akhir absen ${pegawai.nama || 'pegawai'}`}
                             />
                           </div>
 

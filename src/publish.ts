@@ -6,7 +6,7 @@ import type {
   SnapshotPublikPayload,
   StatusPublikasi,
 } from './types';
-import { validateAturanHariLibur } from './storage';
+import { DEFAULT_NAMA_PAPAN, validateAturanHariLibur } from './storage';
 import { ZONA_WAKTU_WITA } from './waktu';
 
 const PUBLISH_STATUS_KEY = 'papan_kehadiran_status_publikasi_v1';
@@ -128,38 +128,29 @@ export function parseAlamatSkripDariHash(
 
 /**
  * Membangun objek snapshot publik dengan secara eksplisit hanya memilih
- * field tampilan: judul, tampilkanKategori, aturan hari libur, serta
+ * field tampilan: namaPapan, judul, aturan hari libur, serta
  * nama, divisi, hadir, kategori pegawai (mengikuti urutan di admin).
- * Jika tampilkanKategori nonaktif, kategori diisi null untuk semua pegawai.
  * TIDAK pernah menyertakan keterangan, tanggal absen, id internal,
  * akun admin, hash/salt password, kunci rahasia, atau alamat skrip.
  */
 export function buatSnapshotPublik(data: DataAplikasi): SnapshotPublikPayload {
-  const tampilkanKategori = Boolean(data.pengaturan.tampilkanKategori);
-
   const pegawaiPublik: PegawaiPublik[] = data.pegawai.map((p) => ({
     nama: p.nama,
     divisi: p.divisi,
     hadir: p.hadir,
-    kategori:
-      !tampilkanKategori || p.hadir
-        ? null
-        : p.kategori && p.kategori.trim() !== ''
-          ? p.kategori.trim()
-          : null,
+    kategori: p.hadir ? null : p.kategori && p.kategori.trim() !== '' ? p.kategori.trim() : null,
   }));
 
   return {
+    namaPapan: data.pengaturan.namaPapan.trim() || DEFAULT_NAMA_PAPAN,
     judul: data.pengaturan.judulLaporan.trim() || 'LAPORAN KEHADIRAN',
-    tampilkanKategori,
+    tampilkanKategori: true,
     hariLiburMingguan: [...data.pengaturan.hariLiburMingguan],
     liburKhusus: data.pengaturan.liburKhusus.map((item) => ({
       tanggal: item.tanggal,
       nama: item.nama,
     })),
-    masukKhusus: data.pengaturan.masukKhusus.map((item) => ({
-      tanggal: item.tanggal,
-    })),
+    masukKhusus: [],
     pegawai: pegawaiPublik,
   };
 }
@@ -315,6 +306,11 @@ export function validasiSnapshotPublik(
     return { valid: false, error: 'Field diperbaruiPada pada data papan tidak valid.' };
   }
 
+  const namaPapanRaw = raw.namaPapan === undefined ? DEFAULT_NAMA_PAPAN : raw.namaPapan;
+  if (typeof namaPapanRaw !== 'string') {
+    return { valid: false, error: 'Field namaPapan pada data papan tidak valid.' };
+  }
+
   const judulRaw = raw.judul === undefined ? '' : raw.judul;
   if (typeof judulRaw !== 'string') {
     return { valid: false, error: 'Field judul pada data papan tidak valid.' };
@@ -363,11 +359,12 @@ export function validasiSnapshotPublik(
       versi,
       zonaWaktu: ZONA_WAKTU_WITA,
       diperbaruiPada: diperbaruiRaw,
+      namaPapan: namaPapanRaw.trim() || DEFAULT_NAMA_PAPAN,
       judul: judulRaw.trim() || 'LAPORAN KEHADIRAN',
       tampilkanKategori,
       hariLiburMingguan: holidayCheck.aturan.hariLiburMingguan,
       liburKhusus: holidayCheck.aturan.liburKhusus,
-      masukKhusus: holidayCheck.aturan.masukKhusus,
+      masukKhusus: [],
       pegawai: pegawaiBersih,
     },
   };

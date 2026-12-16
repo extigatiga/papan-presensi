@@ -26,14 +26,9 @@ export function formatRentangTanggalAbsen(
 function formatBarisPegawai(pegawai: Pegawai, nomor: number): string {
   const nama = pegawai.nama.trim() || '(Tanpa Nama)';
   const rentangTanggal = formatRentangTanggalAbsen(pegawai.tanggalAwal, pegawai.tanggalAkhir);
-  const keterangan = pegawai.keterangan.trim();
 
-  const detailBagian: string[] = [];
-  if (rentangTanggal) detailBagian.push(rentangTanggal);
-  if (keterangan) detailBagian.push(keterangan);
-
-  if (detailBagian.length > 0) {
-    return `${nomor}. ${nama} (${detailBagian.join(' - ')})`;
+  if (rentangTanggal) {
+    return `${nomor}. ${nama} (${rentangTanggal})`;
   }
   return `${nomor}. ${nama}`;
 }

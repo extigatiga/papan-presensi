@@ -19,6 +19,7 @@ export const DATA_STORAGE_KEY = 'papan_kehadiran_pegawai_v1';
 export const PRE_RESTORE_STORAGE_KEY = 'papan_kehadiran_sebelum_restore_v1';
 const STORAGE_PROBE_KEY = 'papan_kehadiran_probe_v1';
 
+export const DEFAULT_NAMA_PAPAN = 'Papan Kehadiran Pegawai';
 const DEFAULT_KATEGORI_ABSEN = ['Tugas Luar', 'Cuti', 'Sakit'];
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -28,6 +29,7 @@ export function createDefaultData(): DataAplikasi {
     pegawai: [],
     kategoriAbsen: [...DEFAULT_KATEGORI_ABSEN],
     pengaturan: {
+      namaPapan: DEFAULT_NAMA_PAPAN,
       judulLaporan: 'LAPORAN KEHADIRAN',
       tampilkanKategori: true,
       adminUser: '',
@@ -326,6 +328,10 @@ export function validateDataAplikasi(raw: unknown): ValidasiRestoreResult {
     };
   }
 
+  if (p.namaPapan !== undefined && typeof p.namaPapan !== 'string') {
+    return { valid: false, error: 'Pengaturan "namaPapan" harus berupa teks.' };
+  }
+
   if (p.tampilkanKategori !== undefined && typeof p.tampilkanKategori !== 'boolean') {
     return {
       valid: false,
@@ -339,6 +345,10 @@ export function validateDataAplikasi(raw: unknown): ValidasiRestoreResult {
   }
 
   const pengaturanBersih: Pengaturan = {
+    namaPapan:
+      typeof p.namaPapan === 'string' && p.namaPapan.trim()
+        ? p.namaPapan.trim()
+        : DEFAULT_NAMA_PAPAN,
     judulLaporan: p.judulLaporan.trim() || 'LAPORAN KEHADIRAN',
     tampilkanKategori: p.tampilkanKategori === undefined ? true : p.tampilkanKategori,
     adminUser: p.adminUser,

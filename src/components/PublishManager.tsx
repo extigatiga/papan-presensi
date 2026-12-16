@@ -32,7 +32,6 @@ interface PublishManagerProps {
   data: DataAplikasi;
   statusPublikasi: StatusPublikasi;
   adaPerubahanBelumDipublikasikan: boolean;
-  onToggleTampilkanKategori: (aktif: boolean) => void;
   onMarkPublished: (waktuIso: string) => void;
   onNotify: (type: ToastType, text: string) => void;
 }
@@ -41,7 +40,6 @@ export function PublishManager({
   data,
   statusPublikasi,
   adaPerubahanBelumDipublikasikan,
-  onToggleTampilkanKategori,
   onMarkPublished,
   onNotify,
 }: PublishManagerProps) {
@@ -66,9 +64,6 @@ export function PublishManager({
     type: 'success' | 'error';
     message: string;
   } | null>(null);
-
-  const previewPayload = useMemo(() => buatSnapshotPublik(data), [data]);
-  const previewJson = useMemo(() => JSON.stringify(previewPayload, null, 2), [previewPayload]);
 
   const urlValidation = useMemo(() => {
     if (!alamatSkrip.trim()) return null;
@@ -328,42 +323,6 @@ export function PublishManager({
         </div>
       </section>
 
-      {/* Saklar Kategori di Papan Publik */}
-      <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="text-base font-semibold text-slate-900">
-              Tampilan Kategori di Papan Publik
-            </h2>
-            <p className="mt-1 text-sm text-slate-600">
-              Jika nonaktif, data publik tidak menyertakan kategori absen dan Papan Publik hanya
-              menampilkan status &ldquo;Tidak Hadir&rdquo;. Laporan WhatsApp di admin tetap lengkap
-              beserta kategori dan keterangan.
-            </p>
-          </div>
-
-          <label className="inline-flex min-h-11 cursor-pointer items-center gap-3 self-start sm:self-center shrink-0">
-            <input
-              type="checkbox"
-              checked={data.pengaturan.tampilkanKategori}
-              onChange={(e) => {
-                onToggleTampilkanKategori(e.target.checked);
-                onNotify(
-                  'info',
-                  e.target.checked
-                    ? 'Kategori absen akan ditampilkan di papan publik setelah dipublikasikan.'
-                    : 'Kategori absen disembunyikan dari papan publik setelah dipublikasikan.'
-                );
-              }}
-              className="h-5 w-5 rounded border-slate-300 text-slate-900 focus:ring-slate-900"
-            />
-            <span className="text-sm font-semibold text-slate-900">
-              Tampilkan kategori (Sakit/Cuti/Tugas Luar) di papan publik
-            </span>
-          </label>
-        </div>
-      </section>
-
       {publishResult && (
         <div
           role={publishResult.type === 'error' ? 'alert' : 'status'}
@@ -570,25 +529,6 @@ export function PublishManager({
             </ol>
           )}
         </div>
-      </section>
-
-      {/* Pratinjau isi snapshot publik */}
-      <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
-        <h2 className="text-base font-semibold text-slate-900">
-          Pratinjau Data Snapshot yang Akan Dikirim
-        </h2>
-        <p className="mt-1 text-xs text-slate-500">
-          Hanya memuat judul, status saklar kategori, pengaturan hari libur, serta nama, divisi,
-          status hadir, dan kategori pegawai (bernilai null jika saklar kategori dimatikan) sesuai
-          urutan di admin. Keterangan, tanggal absen, ID internal, akun admin, kunci rahasia, dan
-          alamat skrip tidak disertakan. Server Apps Script akan menambahkan{' '}
-          <span className="font-mono">diperbaruiPada</span>,{' '}
-          <span className="font-mono">zonaWaktu</span>, dan{' '}
-          <span className="font-mono">versi</span>.
-        </p>
-        <pre className="mt-4 max-h-96 overflow-auto rounded-lg border border-slate-200 bg-slate-50 p-4 font-mono text-xs leading-relaxed text-slate-800">
-          {previewJson}
-        </pre>
       </section>
     </div>
   );
