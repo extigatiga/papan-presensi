@@ -394,7 +394,7 @@ export function PublicBoardView({ currentHash }: PublicBoardViewProps) {
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Cari nama pegawai atau divisi..."
+                placeholder="Cari nama pegawai"
                 aria-label="Cari nama pegawai"
                 className="min-h-13 w-full rounded-xl border border-slate-300 bg-white py-3 pl-12 pr-12 text-base text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
               />
