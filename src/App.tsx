@@ -17,11 +17,11 @@ import {
   touchAdminSession,
 } from './auth';
 import {
+  getPublicBoardHash,
   hitungHashKontenSnapshot,
   loadKonfigurasiAppsScript,
   loadStatusPublikasi,
   saveStatusPublikasi,
-  validasiAlamatSkrip,
 } from './publish';
 import { PublicBoardView } from './components/PublicBoardView';
 import { AdminLoginView } from './components/AdminLoginView';
@@ -372,10 +372,7 @@ export default function App() {
 
   const navigateToPublic = useCallback(() => {
     const config = loadKonfigurasiAppsScript();
-    const checked = validasiAlamatSkrip(config.alamatSkrip);
-    const targetHash = checked.valid
-      ? `#/papan?s=${encodeURIComponent(checked.url)}`
-      : '#/papan';
+    const targetHash = getPublicBoardHash(config.alamatSkrip);
     window.location.hash = targetHash;
     setCurrentHash(targetHash);
   }, []);

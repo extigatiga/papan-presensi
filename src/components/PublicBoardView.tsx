@@ -10,6 +10,7 @@ import {
 import type { SnapshotPublik } from '../types';
 import {
   ambilSnapshotPublikDariSkrip,
+  bangunAlamatSkripDariId,
   loadAlamatSkripPembaca,
   parseAlamatSkripDariHash,
   saveAlamatSkripPembaca,
@@ -48,7 +49,10 @@ export function PublicBoardView({ currentHash }: PublicBoardViewProps) {
   const resolvedSource = useMemo(() => {
     const parsedParam = parseAlamatSkripDariHash(currentHash);
     if (parsedParam.adaParam) {
-      const checked = validasiAlamatSkrip(parsedParam.nilai);
+      const checked =
+        parsedParam.jenis === 'id'
+          ? bangunAlamatSkripDariId(parsedParam.nilai)
+          : validasiAlamatSkrip(parsedParam.nilai);
       if (!checked.valid) {
         return { kind: 'invalid' as const };
       }

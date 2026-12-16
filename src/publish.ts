@@ -73,22 +73,57 @@ export function validasiAlamatSkrip(
   }
 }
 
+const APPS_SCRIPT_ID_REGEX = /^[A-Za-z0-9_-]+$/;
+
 /**
- * Mengambil parameter "s" dari hash URL (#/papan?s=<alamat skrip>).
+ * Mengekstrak ID deployment dari alamat web app Apps Script yang valid.
+ */
+export function ekstrakIdSkrip(raw: string): string | null {
+  const checked = validasiAlamatSkrip(raw);
+  if (!checked.valid) return null;
+  const id = checked.url.slice(APPS_SCRIPT_PREFIX.length, -APPS_SCRIPT_SUFFIX.length);
+  return APPS_SCRIPT_ID_REGEX.test(id) ? id : null;
+}
+
+/**
+ * Menyusun alamat web app Apps Script lengkap dari ID deployment (?id=...).
+ */
+export function bangunAlamatSkripDariId(
+  rawId: string
+): { valid: true; url: string; id: string } | { valid: false; error: string } {
+  const trimmed = rawId.trim();
+  if (!trimmed || !APPS_SCRIPT_ID_REGEX.test(trimmed)) {
+    return { valid: false, error: 'ID skrip pada tautan papan tidak valid.' };
+  }
+  const fullUrl = `${APPS_SCRIPT_PREFIX}${trimmed}${APPS_SCRIPT_SUFFIX}`;
+  const checked = validasiAlamatSkrip(fullUrl);
+  if (!checked.valid) {
+    return { valid: false, error: checked.error };
+  }
+  return { valid: true, url: checked.url, id: trimmed };
+}
+
+/**
+ * Mengambil parameter "id" (singkat) atau "s" (lama) dari hash URL (#/papan?id=<ID>).
  */
 export function parseAlamatSkripDariHash(
   hash: string
-): { adaParam: false } | { adaParam: true; nilai: string } {
+):
+  | { adaParam: false }
+  | { adaParam: true; jenis: 'id' | 's'; nilai: string } {
   const queryIndex = hash.indexOf('?');
   if (queryIndex === -1) {
     return { adaParam: false };
   }
   const queryString = hash.slice(queryIndex + 1);
   const params = new URLSearchParams(queryString);
-  if (!params.has('s')) {
-    return { adaParam: false };
+  if (params.has('id')) {
+    return { adaParam: true, jenis: 'id', nilai: params.get('id') ?? '' };
   }
-  return { adaParam: true, nilai: params.get('s') ?? '' };
+  if (params.has('s')) {
+    return { adaParam: true, jenis: 's', nilai: params.get('s') ?? '' };
+  }
+  return { adaParam: false };
 }
 
 /**
@@ -506,19 +541,20 @@ export async function publikasikanKeAppsScript(
   }
 }
 
-export function getPublicBoardUrl(alamatSkrip?: string): string {
-  const base =
-    typeof window === 'undefined'
-      ? '#/papan'
-      : `${window.location.origin}${window.location.pathname}#/papan`;
-
+export function getPublicBoardHash(alamatSkrip?: string): string {
   if (alamatSkrip) {
-    const checked = validasiAlamatSkrip(alamatSkrip);
-    if (checked.valid) {
-      return `${base}?s=${encodeURIComponent(checked.url)}`;
+    const id = ekstrakIdSkrip(alamatSkrip);
+    if (id) {
+      return `#/papan?id=${encodeURIComponent(id)}`;
     }
   }
-  return base;
+  return '#/papan';
+}
+
+export function getPublicBoardUrl(alamatSkrip?: string): string {
+  const hash = getPublicBoardHash(alamatSkrip);
+  if (typeof window === 'undefined') return hash;
+  return `${window.location.origin}${window.location.pathname}${hash}`;
 }
 
 export function getAdminUrl(): string {
