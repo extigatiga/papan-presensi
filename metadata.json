@@ -1,0 +1,6 @@
+{
+  "name": "Papan Kehadiran Pegawai",
+  "description": "Aplikasi papan kehadiran pegawai berbasis browser dengan laporan WhatsApp, panel admin, serta backup dan restore JSON.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
