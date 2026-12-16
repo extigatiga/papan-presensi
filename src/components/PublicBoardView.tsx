@@ -379,7 +379,7 @@ export function PublicBoardView({ currentHash }: PublicBoardViewProps) {
                   <span aria-hidden="true" className="font-normal text-slate-300">
                     |
                   </span>
-                  <span className="text-orange-700">Tidak Hadir {totalTidakHadir}</span>
+                  <span className="text-orange-700">Absen {totalTidakHadir}</span>
                 </div>
               </div>
             </section>
@@ -497,7 +497,7 @@ export function PublicBoardView({ currentHash }: PublicBoardViewProps) {
                         id="publik-heading-tidak-hadir"
                         className="text-lg font-bold text-orange-800 sm:text-xl"
                       >
-                        Tidak Hadir
+                        Absen
                       </h3>
                       <span className="text-base font-semibold text-slate-500 tabular-nums">
                         {normalizedQuery
@@ -506,7 +506,7 @@ export function PublicBoardView({ currentHash }: PublicBoardViewProps) {
                       </span>
                     </div>
                     <span className="text-sm font-semibold text-orange-700">
-                      Status: Tidak Hadir
+                      Status: Absen
                     </span>
                   </div>
 
