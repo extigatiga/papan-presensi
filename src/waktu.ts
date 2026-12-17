@@ -214,3 +214,36 @@ export function statusHari(
 
   return { libur: false, alasan: null };
 }
+
+/**
+ * Mengembalikan batas tanggal akhir absen ('YYYY-MM-DD') dari pasangan
+ * tanggalAwal & tanggalAkhir. Jika hanya satu tanggal diisi (absen 1 hari),
+ * tanggal tersebut yang menjadi batas akhir.
+ */
+export function batasAkhirAbsen(
+  tanggalAwal: string | null | undefined,
+  tanggalAkhir: string | null | undefined
+): string | null {
+  const awalValid = isValidDateOnlyString(tanggalAwal) ? tanggalAwal.trim() : null;
+  const akhirValid = isValidDateOnlyString(tanggalAkhir) ? tanggalAkhir.trim() : null;
+
+  if (awalValid && akhirValid) {
+    return akhirValid >= awalValid ? akhirValid : awalValid;
+  }
+  return akhirValid ?? awalValid ?? null;
+}
+
+/**
+ * Mengembalikan true jika pegawai berstatus tidak hadir tetapi batas tanggal
+ * absennya sudah lewat dari tanggal hari ini (WITA).
+ */
+export function apakahAbsenSudahLewat(
+  hadir: boolean,
+  batasAkhir: string | null | undefined,
+  tanggalHariIniWITA: string
+): boolean {
+  if (hadir) return false;
+  if (!batasAkhir || !isValidDateOnlyString(batasAkhir)) return false;
+  return batasAkhir.trim() < tanggalHariIniWITA.trim();
+}
+

@@ -78,6 +78,7 @@ export interface PegawaiPublik {
   divisi: string;
   hadir: boolean;
   kategori: string | null;
+  absenSampai?: string | null;
 }
 
 export interface SnapshotPublikPayload extends AturanHariLibur {

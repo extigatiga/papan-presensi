@@ -2,7 +2,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { CalendarDays, Search, X } from 'lucide-react';
 import type { DataAplikasi } from '../types';
 import { formatRentangTanggalAbsen } from '../report';
-import { statusHari, waktuSekarangWITA } from '../waktu';
+import {
+  apakahAbsenSudahLewat,
+  batasAkhirAbsen,
+  statusHari,
+  waktuSekarangWITA,
+} from '../waktu';
 
 interface BoardViewProps {
   data: DataAplikasi;
@@ -22,9 +27,23 @@ export function BoardView({ data, onGoToEmployees }: BoardViewProps) {
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
+  const infoWaktu = useMemo(() => waktuSekarangWITA(now), [now]);
+  const statusHariIni = useMemo(
+    () => statusHari(infoWaktu.tanggal, data.pengaturan),
+    [infoWaktu.tanggal, data.pengaturan]
+  );
+
   const { daftarHadir, daftarTidakHadir, totalHadir, totalTidakHadir } = useMemo(() => {
-    const semuaHadir = data.pegawai.filter((p) => p.hadir);
-    const semuaTidakHadir = data.pegawai.filter((p) => !p.hadir);
+    const isEfektifHadir = (p: DataAplikasi['pegawai'][number]) =>
+      p.hadir ||
+      apakahAbsenSudahLewat(
+        p.hadir,
+        batasAkhirAbsen(p.tanggalAwal, p.tanggalAkhir),
+        infoWaktu.tanggal
+      );
+
+    const semuaHadir = data.pegawai.filter(isEfektifHadir);
+    const semuaTidakHadir = data.pegawai.filter((p) => !isEfektifHadir(p));
 
     if (!normalizedQuery) {
       return {
@@ -45,13 +64,7 @@ export function BoardView({ data, onGoToEmployees }: BoardViewProps) {
       totalHadir: semuaHadir.length,
       totalTidakHadir: semuaTidakHadir.length,
     };
-  }, [data.pegawai, normalizedQuery]);
-
-  const infoWaktu = useMemo(() => waktuSekarangWITA(now), [now]);
-  const statusHariIni = useMemo(
-    () => statusHari(infoWaktu.tanggal, data.pengaturan),
-    [infoWaktu.tanggal, data.pengaturan]
-  );
+  }, [data.pegawai, normalizedQuery, infoWaktu.tanggal]);
 
   const totalPegawai = data.pegawai.length;
   const hasilPencarianKosong =

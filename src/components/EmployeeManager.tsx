@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  CalendarCheck2,
   GripVertical,
+  ListPlus,
   Plus,
   RotateCcw,
   Search,
@@ -9,8 +11,14 @@ import {
 } from 'lucide-react';
 import type { Pegawai, ToastType } from '../types';
 import { generateId } from '../storage';
+import {
+  apakahAbsenSudahLewat,
+  batasAkhirAbsen,
+  formatTanggalDMY,
+  waktuSekarangWITA,
+} from '../waktu';
 import { ConfirmDialog } from './ConfirmDialog';
-import { DateInputID } from './DateInputID';
+import { DateRangeInputID } from './DateRangeInputID';
 
 interface DragState {
   id: string;
@@ -19,6 +27,70 @@ interface DragState {
   dropSlot: number;
   pointerX: number;
   pointerY: number;
+}
+
+interface ParsedBatchEntry {
+  nama: string;
+  divisi: string;
+  isDuplicate: boolean;
+}
+
+/**
+ * Mem-parsing teks daftar pegawai (satu baris satu pegawai).
+ * Mendukung salin-tempel langsung 2 kolom dari Excel/Google Sheets (Tab),
+ * atau pemisah titik koma (;) dan pipa (|). Koma tidak dijadikan pemisah agar
+ * gelar seperti ", S.Kom." tetap utuh sebagai bagian dari nama.
+ */
+function parseBatchEmployees(
+  rawText: string,
+  defaultDivisi: string,
+  existingNames: Set<string>,
+  skipDuplicates: boolean
+): ParsedBatchEntry[] {
+  const lines = rawText.split(/\r?\n/);
+  const seenInBatch = new Set<string>();
+  const fallbackDivisi = defaultDivisi.trim();
+  const entries: ParsedBatchEntry[] = [];
+
+  for (const rawLine of lines) {
+    // Hapus nomor urut di awal baris jika disalin dari daftar bernomor/bullet (mis. "1. ", "2) ", "- ")
+    const cleaned = rawLine.replace(/^\s*(?:\d+\s*[.)]|[-*•])\s+/, '').trim();
+    if (!cleaned) continue;
+
+    let namaPart = cleaned;
+    let divisiPart = '';
+
+    if (cleaned.includes('\t')) {
+      const [first, ...rest] = cleaned.split('\t');
+      namaPart = first.trim();
+      divisiPart = rest.join(' ').trim();
+    } else if (cleaned.includes(';')) {
+      const [first, ...rest] = cleaned.split(';');
+      namaPart = first.trim();
+      divisiPart = rest.join(';').trim();
+    } else if (cleaned.includes('|')) {
+      const [first, ...rest] = cleaned.split('|');
+      namaPart = first.trim();
+      divisiPart = rest.join('|').trim();
+    }
+
+    if (!namaPart) continue;
+
+    const key = namaPart.toLowerCase();
+    const alreadyExists = existingNames.has(key) || seenInBatch.has(key);
+    const isDuplicate = skipDuplicates && alreadyExists;
+    if (!isDuplicate) {
+      seenInBatch.add(key);
+    }
+
+    entries.push({
+      nama: namaPart,
+      divisi: divisiPart || fallbackDivisi,
+      isDuplicate,
+    });
+  }
+
+  return entries;
 }
 
 interface EmployeeManagerProps {
@@ -40,6 +112,12 @@ export function EmployeeManager({
 
   const [pendingDelete, setPendingDelete] = useState<Pegawai | null>(null);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [confirmResetExpiredOpen, setConfirmResetExpiredOpen] = useState(false);
+
+  const [batchModalOpen, setBatchModalOpen] = useState(false);
+  const [batchText, setBatchText] = useState('');
+  const [batchDefaultDivisi, setBatchDefaultDivisi] = useState('');
+  const [batchSkipDuplicates, setBatchSkipDuplicates] = useState(true);
 
   const [dragState, setDragState] = useState<DragState | null>(null);
   const dragStateRef = useRef<DragState | null>(null);
@@ -63,6 +141,91 @@ export function EmployeeManager({
     () => pegawaiList.filter((p) => !p.hadir).length,
     [pegawaiList]
   );
+
+  const hariIniWita = useMemo(() => waktuSekarangWITA().tanggal, []);
+
+  const pegawaiAbsenLewat = useMemo(
+    () =>
+      pegawaiList.filter((p) =>
+        apakahAbsenSudahLewat(
+          p.hadir,
+          batasAkhirAbsen(p.tanggalAwal, p.tanggalAkhir),
+          hariIniWita
+        )
+      ),
+    [pegawaiList, hariIniWita]
+  );
+
+  const existingNameSet = useMemo(() => {
+    const set = new Set<string>();
+    for (const p of pegawaiList) {
+      const normalized = p.nama.trim().toLowerCase();
+      if (normalized) set.add(normalized);
+    }
+    return set;
+  }, [pegawaiList]);
+
+  const parsedBatchEntries = useMemo(
+    () => parseBatchEmployees(batchText, batchDefaultDivisi, existingNameSet, batchSkipDuplicates),
+    [batchText, batchDefaultDivisi, existingNameSet, batchSkipDuplicates]
+  );
+
+  const validBatchEntries = useMemo(
+    () => parsedBatchEntries.filter((entry) => !entry.isDuplicate),
+    [parsedBatchEntries]
+  );
+
+  const skippedDuplicateCount = parsedBatchEntries.length - validBatchEntries.length;
+
+  useEffect(() => {
+    if (!batchModalOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setBatchModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [batchModalOpen]);
+
+  const handleCloseBatchModal = () => {
+    setBatchModalOpen(false);
+  };
+
+  const handleSubmitBatchAdd = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (validBatchEntries.length === 0) {
+      onNotify(
+        'error',
+        skippedDuplicateCount > 0
+          ? 'Semua nama yang dimasukkan sudah ada di daftar pegawai.'
+          : 'Masukkan minimal satu nama pegawai terlebih dahulu.'
+      );
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const addedList: Pegawai[] = validBatchEntries.map((entry) => ({
+      id: generateId(),
+      nama: entry.nama,
+      divisi: entry.divisi,
+      hadir: true,
+      kategori: null,
+      tanggalAwal: null,
+      tanggalAkhir: null,
+      keterangan: '',
+      diperbaruiPada: nowIso,
+    }));
+
+    onChangePegawai([...pegawaiList, ...addedList]);
+    setBatchText('');
+    setBatchDefaultDivisi('');
+    setBatchModalOpen(false);
+
+    const suffix =
+      skippedDuplicateCount > 0 ? ` (${skippedDuplicateCount} nama duplikat dilewati)` : '';
+    onNotify('success', `${addedList.length} pegawai berhasil ditambahkan${suffix}.`);
+  };
 
   const handleAddEmployee = (e: React.FormEvent) => {
     e.preventDefault();
@@ -256,29 +419,84 @@ export function EmployeeManager({
     onNotify('success', 'Semua pegawai diatur ulang menjadi Hadir.');
   };
 
+  const handleConfirmResetExpired = () => {
+    const expiredIds = new Set(pegawaiAbsenLewat.map((p) => p.id));
+    if (expiredIds.size === 0) {
+      setConfirmResetExpiredOpen(false);
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const next = pegawaiList.map((p) =>
+      expiredIds.has(p.id)
+        ? {
+            ...p,
+            hadir: true,
+            kategori: null,
+            tanggalAwal: null,
+            tanggalAkhir: null,
+            keterangan: '',
+            diperbaruiPada: nowIso,
+          }
+        : p
+    );
+
+    onChangePegawai(next);
+    setConfirmResetExpiredOpen(false);
+    onNotify(
+      'success',
+      `${expiredIds.size} pegawai yang tanggal absennya sudah lewat dikembalikan menjadi Hadir.`
+    );
+  };
+
   return (
     <div className="space-y-6">
       {/* Formulir Tambah Pegawai */}
       <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="text-base font-semibold text-slate-900">Tambah Pegawai</h2>
-            <p className="mt-0.5 text-xs text-slate-500">
-              Pegawai baru otomatis berstatus Hadir dan diletakkan di urutan terakhir.
-            </p>
-          </div>
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           <button
             type="button"
-            disabled={pegawaiList.length === 0 || jumlahTidakHadir === 0}
-            onClick={() => setConfirmResetOpen(true)}
-            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0"
+            onClick={() => setBatchModalOpen(true)}
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-800 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0"
           >
-            <RotateCcw className="h-4 w-4" />
-            <span>Reset Semua ke Hadir</span>
+            <ListPlus className="h-4 w-4" />
+            <span>Tambah Banyak</span>
           </button>
+
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+            <button
+              type="button"
+              disabled={pegawaiAbsenLewat.length === 0}
+              onClick={() => setConfirmResetExpiredOpen(true)}
+              className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border px-4 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0 tabular-nums ${
+                pegawaiAbsenLewat.length > 0
+                  ? 'border-amber-400 bg-amber-50 text-amber-950 hover:bg-amber-100'
+                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <CalendarCheck2 className="h-4 w-4" />
+              <span>
+                {pegawaiAbsenLewat.length > 0
+                  ? `Reset yang Sudah Lewat (${pegawaiAbsenLewat.length})`
+                  : 'Reset yang Sudah Lewat'}
+              </span>
+            </button>
+            <button
+              type="button"
+              disabled={pegawaiList.length === 0 || jumlahTidakHadir === 0}
+              onClick={() => setConfirmResetOpen(true)}
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0"
+            >
+              <RotateCcw className="h-4 w-4" />
+              <span>Reset Semua ke Hadir</span>
+            </button>
+          </div>
         </div>
 
-        <form onSubmit={handleAddEmployee} className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-12">
+        <form
+          onSubmit={handleAddEmployee}
+          className="mt-4 grid grid-cols-1 gap-3 border-t border-slate-100 pt-4 sm:grid-cols-12"
+        >
           <div className="sm:col-span-5">
             <label htmlFor="tambah-nama" className="sr-only">
               Nama Pegawai
@@ -490,10 +708,10 @@ export function EmployeeManager({
                         />
                       </div>
 
-                      {/* Jika Absen: Dropdown Kategori, Tanggal Awal & Akhir, serta Keterangan */}
+                      {/* Jika Absen: Dropdown Kategori, Rentang Tanggal Absen, serta Keterangan */}
                       {!pegawai.hadir && (
                         <div className="grid grid-cols-1 gap-2.5 pt-1 sm:col-span-12 sm:grid-cols-12">
-                          <div className="sm:col-span-4">
+                          <div className="sm:col-span-5">
                             <label
                               htmlFor={`kategori-${pegawai.id}`}
                               className="mb-1 block text-xs font-medium text-slate-600"
@@ -522,52 +740,35 @@ export function EmployeeManager({
                             </select>
                           </div>
 
-                          <div className="sm:col-span-4">
+                          <div className="sm:col-span-7">
                             <label
-                              htmlFor={`tgl-awal-${pegawai.id}`}
+                              htmlFor={`tgl-rentang-${pegawai.id}`}
                               className="mb-1 block text-xs font-medium text-slate-600"
                             >
-                              Tanggal Awal
+                              Tanggal Absen (Awal – Akhir)
                             </label>
-                            <DateInputID
-                              id={`tgl-awal-${pegawai.id}`}
-                              value={pegawai.tanggalAwal ?? ''}
-                              onChange={(iso) =>
+                            <DateRangeInputID
+                              id={`tgl-rentang-${pegawai.id}`}
+                              startDate={pegawai.tanggalAwal}
+                              endDate={pegawai.tanggalAkhir}
+                              onChange={(nextStart, nextEnd) =>
                                 updateEmployee(pegawai.id, {
-                                  tanggalAwal: iso === '' ? null : iso,
+                                  tanggalAwal: nextStart,
+                                  tanggalAkhir: nextEnd,
                                 })
                               }
-                              ariaLabel={`Tanggal awal absen ${pegawai.nama || 'pegawai'}`}
+                              ariaLabel={`Rentang tanggal absen ${pegawai.nama || 'pegawai'}`}
                             />
-                          </div>
-
-                          <div className="sm:col-span-4">
-                            <label
-                              htmlFor={`tgl-akhir-${pegawai.id}`}
-                              className="mb-1 block text-xs font-medium text-slate-600"
-                            >
-                              Tanggal Akhir
-                            </label>
-                            <DateInputID
-                              id={`tgl-akhir-${pegawai.id}`}
-                              min={pegawai.tanggalAwal ?? undefined}
-                              value={pegawai.tanggalAkhir ?? ''}
-                              onChange={(iso) =>
-                                updateEmployee(pegawai.id, {
-                                  tanggalAkhir: iso === '' ? null : iso,
-                                })
-                              }
-                              ariaLabel={`Tanggal akhir absen ${pegawai.nama || 'pegawai'}`}
-                            />
-                          </div>
-
-                          {pegawai.tanggalAwal &&
-                            pegawai.tanggalAkhir &&
-                            pegawai.tanggalAkhir < pegawai.tanggalAwal && (
-                              <p className="text-xs font-medium text-red-700 sm:col-span-12">
-                                Tanggal akhir tidak boleh lebih awal dari tanggal awal.
+                            {apakahAbsenSudahLewat(
+                              pegawai.hadir,
+                              batasAkhirAbsen(pegawai.tanggalAwal, pegawai.tanggalAkhir),
+                              hariIniWita
+                            ) && (
+                              <p className="mt-1 text-xs font-medium text-amber-800">
+                                Tanggal absen sudah lewat — otomatis tampil Hadir di Papan Publik.
                               </p>
                             )}
+                          </div>
 
                           <div className="sm:col-span-12">
                             <label
@@ -683,6 +884,187 @@ export function EmployeeManager({
         onConfirm={handleConfirmResetAll}
         onCancel={() => setConfirmResetOpen(false)}
       />
+
+      <ConfirmDialog
+        open={confirmResetExpiredOpen}
+        title="Reset Pegawai yang Tanggal Absennya Sudah Lewat"
+        description={`Ditemukan ${pegawaiAbsenLewat.length} pegawai yang batas tanggal absennya sudah lewat dari hari ini (${formatTanggalDMY(hariIniWita)} WITA): ${pegawaiAbsenLewat
+          .slice(0, 5)
+          .map((p) => p.nama || '(Tanpa Nama)')
+          .join(', ')}${pegawaiAbsenLewat.length > 5 ? `, dan ${pegawaiAbsenLewat.length - 5} lainnya` : ''}. Ubah status mereka menjadi Hadir dan kosongkan data absennya?`}
+        confirmLabel="Ya, Reset ke Hadir"
+        cancelLabel="Batal"
+        variant="primary"
+        onConfirm={handleConfirmResetExpired}
+        onCancel={() => setConfirmResetExpiredOpen(false)}
+      />
+
+      {batchModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="batch-add-title"
+          onClick={handleCloseBatchModal}
+        >
+          <div
+            className="flex max-h-[90vh] w-full max-w-2xl flex-col rounded-xl border border-slate-200 bg-white shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-5 py-4 sm:px-6">
+              <div>
+                <h2 id="batch-add-title" className="text-base font-semibold text-slate-900">
+                  Tambah Banyak Pegawai
+                </h2>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                  Tempel daftar pegawai satu nama per baris. Untuk menyertakan divisi, salin 2 kolom
+                  langsung dari Excel/Google Sheet atau pisahkan dengan titik koma (
+                  <span className="font-mono">;</span>) atau <span className="font-mono">|</span>.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleCloseBatchModal}
+                aria-label="Tutup jendela tambah banyak pegawai"
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleSubmitBatchAdd}
+              className="flex min-h-0 flex-1 flex-col overflow-hidden"
+            >
+              <div className="space-y-4 overflow-y-auto px-5 py-4 sm:px-6">
+                <div>
+                  <label
+                    htmlFor="batch-pegawai-textarea"
+                    className="block text-xs font-medium text-slate-700"
+                  >
+                    Daftar Pegawai (satu baris satu pegawai)
+                  </label>
+                  <textarea
+                    id="batch-pegawai-textarea"
+                    rows={7}
+                    value={batchText}
+                    onChange={(e) => setBatchText(e.target.value)}
+                    placeholder={
+                      'Ahmad Fauzi; Keuangan\nSiti Rahmawati; Umum\nBudi Santoso, S.Kom.'
+                    }
+                    className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:items-end">
+                  <div>
+                    <label
+                      htmlFor="batch-default-divisi"
+                      className="block text-xs font-medium text-slate-700"
+                    >
+                      Divisi bawaan jika tidak tertulis (opsional)
+                    </label>
+                    <input
+                      id="batch-default-divisi"
+                      type="text"
+                      value={batchDefaultDivisi}
+                      onChange={(e) => setBatchDefaultDivisi(e.target.value)}
+                      placeholder="Misal: Sekretariat"
+                      className="mt-1.5 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+                    />
+                  </div>
+
+                  <label className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-medium text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={batchSkipDuplicates}
+                      onChange={(e) => setBatchSkipDuplicates(e.target.checked)}
+                      className="h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-900"
+                    />
+                    <span>Lewati nama yang sudah ada / duplikat</span>
+                  </label>
+                </div>
+
+                {parsedBatchEntries.length > 0 && (
+                  <div className="rounded-lg border border-slate-200 bg-slate-50">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-3.5 py-2.5 text-xs">
+                      <span className="font-semibold text-slate-900 tabular-nums">
+                        Pratinjau: {validBatchEntries.length} pegawai siap ditambahkan
+                      </span>
+                      {skippedDuplicateCount > 0 && (
+                        <span className="font-medium text-amber-800 tabular-nums">
+                          {skippedDuplicateCount} duplikat dilewati
+                        </span>
+                      )}
+                    </div>
+                    <div className="max-h-44 overflow-y-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className="sticky top-0 bg-slate-100 text-slate-600">
+                          <tr>
+                            <th className="w-10 px-3 py-2 font-medium">No</th>
+                            <th className="px-3 py-2 font-medium">Nama</th>
+                            <th className="px-3 py-2 font-medium">Divisi</th>
+                            <th className="px-3 py-2 text-right font-medium">Status</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200 bg-white">
+                          {parsedBatchEntries.map((item, idx) => (
+                            <tr
+                              key={`${item.nama}-${idx}`}
+                              className={item.isDuplicate ? 'bg-slate-50 text-slate-400' : ''}
+                            >
+                              <td className="px-3 py-1.5 tabular-nums text-slate-500">
+                                {idx + 1}.
+                              </td>
+                              <td className="px-3 py-1.5 font-medium">
+                                <span className={item.isDuplicate ? 'line-through' : 'text-slate-900'}>
+                                  {item.nama}
+                                </span>
+                              </td>
+                              <td className="px-3 py-1.5 text-slate-600">
+                                {item.divisi || '-'}
+                              </td>
+                              <td className="px-3 py-1.5 text-right font-medium">
+                                {item.isDuplicate ? (
+                                  <span className="text-amber-700">Dilewati</span>
+                                ) : (
+                                  <span className="text-emerald-700">Ditambahkan</span>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-col-reverse gap-2 border-t border-slate-200 px-5 py-4 sm:flex-row sm:justify-end sm:px-6">
+                <button
+                  type="button"
+                  onClick={handleCloseBatchModal}
+                  className="min-h-11 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={validBatchEntries.length === 0}
+                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap"
+                >
+                  <ListPlus className="h-4 w-4" />
+                  <span className="tabular-nums">
+                    {validBatchEntries.length > 0
+                      ? `Tambahkan ${validBatchEntries.length} Pegawai`
+                      : 'Tambahkan Pegawai'}
+                  </span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

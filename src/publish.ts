@@ -13,7 +13,7 @@ import {
   validateAturanHariLibur,
   validateDataAplikasi,
 } from './storage';
-import { ZONA_WAKTU_WITA } from './waktu';
+import { batasAkhirAbsen, isValidDateOnlyString, ZONA_WAKTU_WITA } from './waktu';
 
 const PUBLISH_STATUS_KEY = 'papan_kehadiran_status_publikasi_v1';
 const ADMIN_SYNC_STATUS_KEY = 'papan_kehadiran_status_sinkron_admin_v1';
@@ -146,6 +146,7 @@ export function buatSnapshotPublik(data: DataAplikasi): SnapshotPublikPayload {
     divisi: p.divisi,
     hadir: p.hadir,
     kategori: p.hadir ? null : p.kategori && p.kategori.trim() !== '' ? p.kategori.trim() : null,
+    absenSampai: p.hadir ? null : batasAkhirAbsen(p.tanggalAwal, p.tanggalAkhir),
   }));
 
   return {
@@ -351,12 +352,22 @@ export function validasiSnapshotPublik(
     ) {
       return { valid: false, error: `Tipe data pegawai ke-${i + 1} tidak valid.` };
     }
+    if (
+      item.absenSampai !== undefined &&
+      item.absenSampai !== null &&
+      !isValidDateOnlyString(item.absenSampai)
+    ) {
+      return { valid: false, error: `Tanggal absen pegawai ke-${i + 1} tidak valid.` };
+    }
     const kategoriRaw = typeof item.kategori === 'string' ? item.kategori.trim() : null;
+    const absenSampai =
+      !item.hadir && isValidDateOnlyString(item.absenSampai) ? item.absenSampai.trim() : null;
     pegawaiBersih.push({
       nama: item.nama,
       divisi: item.divisi,
       hadir: item.hadir,
       kategori: !tampilkanKategori || item.hadir || !kategoriRaw ? null : kategoriRaw,
+      absenSampai,
     });
   }
 

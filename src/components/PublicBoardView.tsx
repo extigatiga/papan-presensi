@@ -17,7 +17,12 @@ import {
   validasiAlamatSkrip,
 } from '../publish';
 import { DEFAULT_NAMA_PAPAN } from '../storage';
-import { formatTanggalSingkatWITA, statusHari, waktuSekarangWITA } from '../waktu';
+import {
+  apakahAbsenSudahLewat,
+  formatTanggalSingkatWITA,
+  statusHari,
+  waktuSekarangWITA,
+} from '../waktu';
 
 type LoadState =
   | 'unconfigured'
@@ -153,8 +158,12 @@ export function PublicBoardView({ currentHash }: PublicBoardViewProps) {
 
   const { daftarHadir, daftarTidakHadir, totalHadir, totalTidakHadir } = useMemo(() => {
     const pegawai = snapshot?.pegawai ?? [];
-    const semuaHadir = pegawai.filter((p) => p.hadir);
-    const semuaTidakHadir = pegawai.filter((p) => !p.hadir);
+    const semuaHadir = pegawai.filter(
+      (p) => p.hadir || apakahAbsenSudahLewat(p.hadir, p.absenSampai ?? null, tanggalWitaSaatCek)
+    );
+    const semuaTidakHadir = pegawai.filter(
+      (p) => !p.hadir && !apakahAbsenSudahLewat(p.hadir, p.absenSampai ?? null, tanggalWitaSaatCek)
+    );
 
     if (!normalizedQuery) {
       return {
@@ -175,7 +184,7 @@ export function PublicBoardView({ currentHash }: PublicBoardViewProps) {
       totalHadir: semuaHadir.length,
       totalTidakHadir: semuaTidakHadir.length,
     };
-  }, [snapshot, normalizedQuery]);
+  }, [snapshot, normalizedQuery, tanggalWitaSaatCek]);
 
   const isLoading = loadState === 'loading';
   const canReload = resolvedSource.kind === 'url';
