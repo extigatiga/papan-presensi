@@ -18,9 +18,11 @@ import type {
   AdminTab,
   AturanHariLibur,
   CadanganSebelumRestore,
+  DataAdminCloud,
   DataAplikasi,
   Pegawai,
   StatusPublikasi,
+  StatusSinkronAdmin,
   ToastType,
 } from '../types';
 import { getBackupStatus } from '../storage';
@@ -44,6 +46,8 @@ interface AdminPanelViewProps {
   preRestoreBackup: CadanganSebelumRestore | null;
   statusPublikasi: StatusPublikasi;
   adaPerubahanBelumDipublikasikan: boolean;
+  statusSinkronAdmin: StatusSinkronAdmin;
+  adaPerubahanAdminBelumDisimpan: boolean;
   storageWarning: string | null;
   onChangePegawai: (nextPegawai: Pegawai[]) => void;
   onUpdateCategoriesAndEmployees: (nextCategories: string[], nextPegawai?: Pegawai[]) => void;
@@ -55,6 +59,8 @@ interface AdminPanelViewProps {
   onSaveReportTitle: (judulBaru: string) => void;
   onChangePassword: (newSalt: string, newHash: string) => void;
   onMarkPublished: (waktuIso: string) => void;
+  onMarkAdminSynced: (waktuIso: string) => void;
+  onApplyCloudAdminData: (cloudData: DataAdminCloud, disimpanPada: string | null) => void;
   onOpenPublicBoard: () => void;
   onLogout: () => void;
   onNotify: (type: ToastType, text: string) => void;
@@ -76,6 +82,8 @@ export function AdminPanelView({
   preRestoreBackup,
   statusPublikasi,
   adaPerubahanBelumDipublikasikan,
+  statusSinkronAdmin,
+  adaPerubahanAdminBelumDisimpan,
   storageWarning,
   onChangePegawai,
   onUpdateCategoriesAndEmployees,
@@ -87,6 +95,8 @@ export function AdminPanelView({
   onSaveReportTitle,
   onChangePassword,
   onMarkPublished,
+  onMarkAdminSynced,
+  onApplyCloudAdminData,
   onOpenPublicBoard,
   onLogout,
   onNotify,
@@ -410,7 +420,11 @@ export function AdminPanelView({
             data={data}
             statusPublikasi={statusPublikasi}
             adaPerubahanBelumDipublikasikan={adaPerubahanBelumDipublikasikan}
+            statusSinkronAdmin={statusSinkronAdmin}
+            adaPerubahanAdminBelumDisimpan={adaPerubahanAdminBelumDisimpan}
             onMarkPublished={onMarkPublished}
+            onMarkAdminSynced={onMarkAdminSynced}
+            onApplyCloudAdminData={onApplyCloudAdminData}
             onNotify={onNotify}
           />
         )}

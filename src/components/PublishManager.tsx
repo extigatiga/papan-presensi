@@ -1,10 +1,15 @@
 import { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  CloudDownload,
+  CloudUpload,
+  Code2,
   Copy,
+  Database,
   Eye,
   EyeOff,
   Link2,
@@ -14,25 +19,39 @@ import {
   ShieldAlert,
   Trash2,
 } from 'lucide-react';
-import type { DataAplikasi, StatusPublikasi, ToastType } from '../types';
+import type {
+  DataAdminCloud,
+  DataAplikasi,
+  StatusPublikasi,
+  StatusSinkronAdmin,
+  ToastType,
+} from '../types';
 import {
   buatSnapshotPublik,
   clearKunciRahasia,
   getAdminUrl,
   getPublicBoardUrl,
   loadKonfigurasiAppsScript,
+  muatDataAdminDariAppsScript,
   publikasikanKeAppsScript,
   saveKonfigurasiAppsScript,
+  simpanDataAdminKeAppsScript,
   ujiKoneksiAppsScript,
   validasiAlamatSkrip,
 } from '../publish';
+import { APPS_SCRIPT_CODE_TEMPLATE } from '../appsScriptTemplate';
 import { formatTanggalSingkatWITA } from '../waktu';
+import { ConfirmDialog } from './ConfirmDialog';
 
 interface PublishManagerProps {
   data: DataAplikasi;
   statusPublikasi: StatusPublikasi;
   adaPerubahanBelumDipublikasikan: boolean;
+  statusSinkronAdmin: StatusSinkronAdmin;
+  adaPerubahanAdminBelumDisimpan: boolean;
   onMarkPublished: (waktuIso: string) => void;
+  onMarkAdminSynced: (waktuIso: string) => void;
+  onApplyCloudAdminData: (cloudData: DataAdminCloud, disimpanPada: string | null) => void;
   onNotify: (type: ToastType, text: string) => void;
 }
 
@@ -40,7 +59,11 @@ export function PublishManager({
   data,
   statusPublikasi,
   adaPerubahanBelumDipublikasikan,
+  statusSinkronAdmin,
+  adaPerubahanAdminBelumDisimpan,
   onMarkPublished,
+  onMarkAdminSynced,
+  onApplyCloudAdminData,
   onNotify,
 }: PublishManagerProps) {
   const initialConfig = useMemo(() => loadKonfigurasiAppsScript(), []);
@@ -51,9 +74,14 @@ export function PublishManager({
 
   const [isTesting, setIsTesting] = useState(false);
   const [isPublishing, setIsPublishing] = useState(false);
+  const [isSavingAdmin, setIsSavingAdmin] = useState(false);
+  const [isLoadingAdmin, setIsLoadingAdmin] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
+  const [copiedScriptCode, setCopiedScriptCode] = useState(false);
+  const [fallbackScriptCopy, setFallbackScriptCopy] = useState(false);
   const [fallbackCopyUrl, setFallbackCopyUrl] = useState<string | null>(null);
   const fallbackTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const scriptCodeTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const [connectionResult, setConnectionResult] = useState<{
     type: 'success' | 'error';
@@ -64,6 +92,18 @@ export function PublishManager({
     type: 'success' | 'error';
     message: string;
   } | null>(null);
+
+  const [syncResult, setSyncResult] = useState<{
+    type: 'success' | 'error' | 'info';
+    message: string;
+  } | null>(null);
+
+  const [pendingCloudLoad, setPendingCloudLoad] = useState<{
+    data: DataAdminCloud;
+    disimpanPada: string | null;
+  } | null>(null);
+
+  const isBusy = isTesting || isPublishing || isSavingAdmin || isLoadingAdmin;
 
   const urlValidation = useMemo(() => {
     if (!alamatSkrip.trim()) return null;
@@ -88,6 +128,7 @@ export function PublishManager({
     e.preventDefault();
     setConnectionResult(null);
     setPublishResult(null);
+    setSyncResult(null);
 
     const trimmedUrl = alamatSkrip.trim();
     if (trimmedUrl) {
@@ -124,6 +165,7 @@ export function PublishManager({
     setKunciRahasia('');
     clearKunciRahasia();
     setPublishResult(null);
+    setSyncResult(null);
     onNotify('info', 'Kunci rahasia telah dihapus dari browser ini.');
   };
 
@@ -195,6 +237,98 @@ export function PublishManager({
     }
   };
 
+  const handleSaveAdminToSheet = async () => {
+    setSyncResult(null);
+    const checked = validasiAlamatSkrip(alamatSkrip);
+    if (!checked.valid) {
+      setSyncResult({ type: 'error', message: checked.error });
+      onNotify('error', checked.error);
+      return;
+    }
+
+    if (!kunciRahasia.trim()) {
+      const msg = 'Kunci rahasia wajib diisi sebelum menyimpan data admin ke Google Sheet.';
+      setSyncResult({ type: 'error', message: msg });
+      onNotify('error', msg);
+      return;
+    }
+
+    saveKonfigurasiAppsScript({ alamatSkrip: checked.url, kunciRahasia });
+    setAlamatSkrip(checked.url);
+    setSavedAlamatSkrip(checked.url);
+
+    setIsSavingAdmin(true);
+    try {
+      const res = await simpanDataAdminKeAppsScript(checked.url, kunciRahasia, data);
+      if (res.ok) {
+        onMarkAdminSynced(res.disimpanPada);
+        const msg =
+          'Data lengkap admin berhasil disimpan ke Google Sheet (tab DataAdmin dan tabel DaftarPegawai).';
+        setSyncResult({ type: 'success', message: msg });
+        onNotify('success', msg);
+      } else {
+        setSyncResult({ type: 'error', message: res.error });
+        onNotify('error', res.error);
+      }
+    } finally {
+      setIsSavingAdmin(false);
+    }
+  };
+
+  const handleLoadAdminFromSheet = async () => {
+    setSyncResult(null);
+    const checked = validasiAlamatSkrip(alamatSkrip);
+    if (!checked.valid) {
+      setSyncResult({ type: 'error', message: checked.error });
+      onNotify('error', checked.error);
+      return;
+    }
+
+    if (!kunciRahasia.trim()) {
+      const msg = 'Kunci rahasia wajib diisi untuk memuat data admin dari Google Sheet.';
+      setSyncResult({ type: 'error', message: msg });
+      onNotify('error', msg);
+      return;
+    }
+
+    saveKonfigurasiAppsScript({ alamatSkrip: checked.url, kunciRahasia });
+    setAlamatSkrip(checked.url);
+    setSavedAlamatSkrip(checked.url);
+
+    setIsLoadingAdmin(true);
+    try {
+      const res = await muatDataAdminDariAppsScript(checked.url, kunciRahasia);
+      if (!res.ok) {
+        setSyncResult({ type: 'error', message: res.error });
+        onNotify('error', res.error);
+        return;
+      }
+
+      if (res.kosong) {
+        const msg =
+          'Belum ada data admin yang tersimpan di Google Sheet. Klik "Simpan Data Admin ke Sheet" terlebih dahulu.';
+        setSyncResult({ type: 'info', message: msg });
+        onNotify('info', msg);
+        return;
+      }
+
+      setPendingCloudLoad({ data: res.data, disimpanPada: res.disimpanPada });
+    } finally {
+      setIsLoadingAdmin(false);
+    }
+  };
+
+  const handleConfirmApplyCloudLoad = () => {
+    if (!pendingCloudLoad) return;
+    onApplyCloudAdminData(pendingCloudLoad.data, pendingCloudLoad.disimpanPada);
+    setPendingCloudLoad(null);
+    setSyncResult({
+      type: 'success',
+      message:
+        'Data admin berhasil dimuat dari Google Sheet. Data sebelumnya tersimpan otomatis di cadangan sebelum restore.',
+    });
+  };
+
   const handleCopyShareableLink = async () => {
     setFallbackCopyUrl(null);
     if (!shareablePublicUrl) {
@@ -241,6 +375,57 @@ export function PublishManager({
       }, 0);
     }
   };
+
+  const handleCopyScriptCode = async () => {
+    setFallbackScriptCopy(false);
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(APPS_SCRIPT_CODE_TEMPLATE);
+        setCopiedScriptCode(true);
+        onNotify('success', 'Kode Apps Script berhasil disalin.');
+        window.setTimeout(() => setCopiedScriptCode(false), 2500);
+        return;
+      }
+      throw new Error('Clipboard API tidak tersedia');
+    } catch {
+      try {
+        const temp = document.createElement('textarea');
+        temp.value = APPS_SCRIPT_CODE_TEMPLATE;
+        temp.style.position = 'fixed';
+        temp.style.opacity = '0';
+        document.body.appendChild(temp);
+        temp.focus();
+        temp.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(temp);
+        if (ok) {
+          setCopiedScriptCode(true);
+          onNotify('success', 'Kode Apps Script berhasil disalin.');
+          window.setTimeout(() => setCopiedScriptCode(false), 2500);
+          return;
+        }
+      } catch {
+        // Lanjut ke cadangan textarea terpilih
+      }
+      setFallbackScriptCopy(true);
+      onNotify('info', 'Browser memblokir salin otomatis. Salin kode dari kotak teks di bawah.');
+      window.setTimeout(() => {
+        scriptCodeTextareaRef.current?.focus();
+        scriptCodeTextareaRef.current?.select();
+      }, 0);
+    }
+  };
+
+  const cloudPreviewDescription = useMemo(() => {
+    if (!pendingCloudLoad) return '';
+    const total = pendingCloudLoad.data.pegawai.length;
+    const hadir = pendingCloudLoad.data.pegawai.filter((p) => p.hadir).length;
+    const absen = total - hadir;
+    const totalKategori = pendingCloudLoad.data.kategoriAbsen.length;
+    const totalLibur = pendingCloudLoad.data.pengaturan.liburKhusus.length;
+    const waktuTeks = formatTanggalSingkatWITA(pendingCloudLoad.disimpanPada);
+    return `Ditemukan data di Google Sheet (disimpan: ${waktuTeks}) berisi ${total} pegawai (${hadir} hadir, ${absen} absen), ${totalKategori} kategori absen, dan ${totalLibur} libur khusus. Menerapkan data ini akan mengganti data pegawai dan pengaturan tampilan di perangkat ini. Akun login admin browser ini tetap dipertahankan, dan data lama otomatis dicadangkan di tab Backup & Restore.`;
+  }, [pendingCloudLoad]);
 
   return (
     <div className="space-y-6">
@@ -425,7 +610,7 @@ export function PublishManager({
               <button
                 type="button"
                 onClick={handleClearKey}
-                disabled={!kunciRahasia}
+                disabled={!kunciRahasia || isBusy}
                 className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-red-700 transition-colors hover:border-red-200 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap shrink-0"
               >
                 <Trash2 className="h-4 w-4" />
@@ -438,7 +623,7 @@ export function PublishManager({
             <button
               type="button"
               onClick={() => void handlePublishNow()}
-              disabled={isPublishing || isTesting}
+              disabled={isBusy}
               className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-800 disabled:cursor-wait disabled:bg-emerald-500 whitespace-nowrap"
             >
               <Send className="h-4 w-4" />
@@ -448,7 +633,7 @@ export function PublishManager({
             <button
               type="button"
               onClick={() => void handleTestConnection()}
-              disabled={isTesting || isPublishing}
+              disabled={isBusy}
               className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 transition-colors hover:bg-slate-50 disabled:cursor-wait disabled:opacity-60 whitespace-nowrap"
             >
               <PlugZap className="h-4 w-4" />
@@ -457,7 +642,7 @@ export function PublishManager({
 
             <button
               type="submit"
-              disabled={isPublishing || isTesting}
+              disabled={isBusy}
               className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-slate-800 disabled:opacity-60 whitespace-nowrap"
             >
               <Save className="h-4 w-4" />
@@ -474,62 +659,210 @@ export function PublishManager({
             browser komputer ini pada penyimpanan terpisah (tidak ikut file backup JSON, tidak ikut
             snapshot publik, dan tidak dicatat di konsol). Gunakan kunci yang panjang dan acak.
             Siapa pun yang memegang alamat skrip dapat <strong>membaca</strong> isi papan publik
-            (memang itu fungsinya), tetapi hanya pemegang kunci rahasia yang dapat mengubahnya.
+            (memang itu fungsinya), tetapi hanya pemegang kunci rahasia yang dapat mengubah papan
+            maupun menyimpan/memuat data lengkap admin.
+          </p>
+        </div>
+      </section>
+
+      {/* Sinkronisasi Data Lengkap Admin ke Google Sheet */}
+      <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+        <div className="flex items-start gap-3">
+          <Database className="mt-0.5 h-5 w-5 shrink-0 text-slate-700" />
+          <div className="min-w-0 flex-1">
+            <h2 className="text-base font-semibold text-slate-900">
+              Simpan &amp; Muat Data Pegawai (Google Sheet)
+            </h2>
+            <p className="mt-1 text-sm text-slate-600">
+              Simpan seluruh data yang diinput di Panel Admin (daftar pegawai lengkap dengan tanggal
+              absen dan keterangan, kategori absen, hari libur, serta pengaturan nama papan) ke tab
+              terpisah di Google Sheet agar dapat dimuat kembali dari komputer atau browser lain.
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm">
+          <p className="text-slate-600 tabular-nums">
+            Terakhir disimpan ke Sheet:{' '}
+            <span className="font-semibold text-slate-900">
+              {formatTanggalSingkatWITA(statusSinkronAdmin.terakhirDisimpan)}
+            </span>
+          </p>
+          <p
+            className={`mt-1 text-xs font-semibold ${
+              adaPerubahanAdminBelumDisimpan ? 'text-amber-800' : 'text-emerald-700'
+            }`}
+          >
+            {adaPerubahanAdminBelumDisimpan
+              ? 'Ada perubahan data admin yang belum disimpan ke Google Sheet'
+              : 'Data admin di perangkat ini sudah tersimpan di Google Sheet'}
           </p>
         </div>
 
-        {/* Panduan singkat (lipat/buka) */}
-        <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50">
+        {syncResult && (
+          <div
+            role={syncResult.type === 'error' ? 'alert' : 'status'}
+            className={`mt-4 flex items-start gap-3 rounded-lg border px-4 py-3 text-sm ${
+              syncResult.type === 'success'
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-950'
+                : syncResult.type === 'info'
+                  ? 'border-slate-300 bg-slate-50 text-slate-900'
+                  : 'border-red-200 bg-red-50 text-red-950'
+            }`}
+          >
+            {syncResult.type === 'success' ? (
+              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-700" />
+            ) : (
+              <AlertTriangle
+                className={`mt-0.5 h-5 w-5 shrink-0 ${
+                  syncResult.type === 'info' ? 'text-slate-600' : 'text-red-700'
+                }`}
+              />
+            )}
+            <p className="font-medium">{syncResult.message}</p>
+          </div>
+        )}
+
+        <div className="mt-4 flex flex-wrap items-center gap-2.5">
           <button
             type="button"
-            onClick={() => setGuideOpen((prev) => !prev)}
-            aria-expanded={guideOpen}
-            className="flex min-h-11 w-full items-center justify-between gap-3 px-4 py-3 text-left text-xs font-semibold text-slate-900 hover:bg-slate-100/70"
+            onClick={() => void handleSaveAdminToSheet()}
+            disabled={isBusy}
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-slate-800 disabled:cursor-wait disabled:opacity-60 whitespace-nowrap"
           >
-            <span>Panduan Singkat Menyiapkan Google Sheet &amp; Apps Script</span>
-            {guideOpen ? (
-              <ChevronUp className="h-4 w-4 shrink-0 text-slate-500" />
-            ) : (
-              <ChevronDown className="h-4 w-4 shrink-0 text-slate-500" />
-            )}
+            <CloudUpload className="h-4 w-4" />
+            <span>{isSavingAdmin ? 'Menyimpan ke Sheet...' : 'Simpan Data Admin ke Sheet'}</span>
           </button>
 
-          {guideOpen && (
-            <ol className="list-decimal space-y-1.5 border-t border-slate-200 px-8 py-3.5 text-xs leading-relaxed text-slate-700">
+          <button
+            type="button"
+            onClick={() => void handleLoadAdminFromSheet()}
+            disabled={isBusy}
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 transition-colors hover:bg-slate-50 disabled:cursor-wait disabled:opacity-60 whitespace-nowrap"
+          >
+            <CloudDownload className="h-4 w-4" />
+            <span>{isLoadingAdmin ? 'Memuat dari Sheet...' : 'Muat Data Admin dari Sheet'}</span>
+          </button>
+        </div>
+
+        <p className="mt-3 text-xs leading-relaxed text-slate-500">
+          Data admin disimpan di tab <span className="font-mono text-slate-700">DataAdmin</span> dan
+          salinan tabel yang mudah dibaca di tab{' '}
+          <span className="font-mono text-slate-700">DaftarPegawai</span>. Papan Publik hanya
+          membaca tab <span className="font-mono text-slate-700">PapanPublik</span> (tanpa
+          keterangan). Akun login admin dan kunci rahasia tidak pernah dikirim ke Google Sheet.
+        </p>
+      </section>
+
+      {/* Panduan Singkat & Kode Google Apps Script (lipat/buka) */}
+      <section className="rounded-xl border border-slate-200 bg-white">
+        <button
+          type="button"
+          onClick={() => setGuideOpen((prev) => !prev)}
+          aria-expanded={guideOpen}
+          className="flex min-h-12 w-full items-center justify-between gap-3 rounded-xl px-5 py-4 text-left text-sm font-semibold text-slate-900 transition-colors hover:bg-slate-50"
+        >
+          <span className="flex items-center gap-2.5">
+            <Code2 className="h-4 w-4 shrink-0 text-slate-600" />
+            <span>Panduan &amp; Kode Google Apps Script (Code.gs)</span>
+          </span>
+          {guideOpen ? (
+            <ChevronUp className="h-4 w-4 shrink-0 text-slate-500" />
+          ) : (
+            <ChevronDown className="h-4 w-4 shrink-0 text-slate-500" />
+          )}
+        </button>
+
+        {guideOpen && (
+          <div className="space-y-4 border-t border-slate-200 px-5 py-5 sm:px-6">
+            <ol className="list-decimal space-y-1.5 pl-5 text-xs leading-relaxed text-slate-700">
               <li>
-                Buat sebuah <strong>Google Sheet</strong> baru di Google Drive Anda untuk menyimpan
-                snapshot papan kehadiran.
+                Buat atau buka <strong>Google Sheet</strong> Anda di Google Drive.
               </li>
               <li>
-                Di Google Sheet tersebut, buka menu <strong>Ekstensi</strong> &rarr;{' '}
-                <strong>Apps Script</strong>, lalu tempel kode web app Apps Script (fungsi{' '}
-                <span className="font-mono">doGet</span> untuk membaca snapshot dan{' '}
-                <span className="font-mono">doPost</span> untuk memverifikasi kunci lalu menyimpan
-                data dengan tambahan <span className="font-mono">diperbaruiPada</span>,{' '}
-                <span className="font-mono">zonaWaktu: &quot;Asia/Makassar&quot;</span>, dan{' '}
-                <span className="font-mono">versi: 1</span>).
+                Buka menu <strong>Ekstensi</strong> &rarr; <strong>Apps Script</strong>, hapus kode
+                bawaan di <span className="font-mono">Code.gs</span>, lalu tempel kode lengkap di
+                bawah ini dan simpan.
               </li>
               <li>
                 Buka <strong>Project Settings</strong> &rarr; <strong>Script Properties</strong>,
-                tambahkan properti bernama <span className="font-mono font-semibold">KUNCI</span>{' '}
-                dengan nilai kunci rahasia yang panjang dan acak, lalu simpan.
+                pastikan ada properti bernama{' '}
+                <span className="font-mono font-semibold">KUNCI</span> dengan nilai kunci rahasia
+                yang panjang dan acak, lalu simpan.
               </li>
               <li>
-                Klik <strong>Deploy</strong> &rarr; <strong>New deployment</strong>, pilih jenis{' '}
-                <strong>Web app</strong>, atur <strong>Execute as: Me</strong> dan{' '}
-                <strong>Who has access: Anyone</strong>, lalu klik <strong>Deploy</strong> dan
-                salin alamat Web app yang berakhiran <span className="font-mono">/exec</span>.
+                Jika baru pertama kali: klik <strong>Deploy</strong> &rarr;{' '}
+                <strong>New deployment</strong> &rarr; pilih <strong>Web app</strong> &rarr; atur{' '}
+                <strong>Execute as: Me</strong> dan <strong>Who has access: Anyone</strong> &rarr;{' '}
+                <strong>Deploy</strong>. Jika sudah pernah deploy sebelumnya: klik{' '}
+                <strong>Deploy</strong> &rarr; <strong>Manage deployments</strong> &rarr; ikon edit
+                &rarr; ubah <strong>Version</strong> ke <strong>New version</strong> &rarr;{' '}
+                <strong>Deploy</strong> (alamat <span className="font-mono">/exec</span> tetap sama).
               </li>
               <li>
                 Tempel alamat <span className="font-mono">/exec</span> dan nilai{' '}
                 <span className="font-mono">KUNCI</span> pada formulir di atas, klik{' '}
-                <strong>Simpan Pengaturan</strong>, lalu coba <strong>Uji Koneksi</strong> dan{' '}
+                <strong>Simpan Pengaturan</strong>, lalu uji dengan <strong>Uji Koneksi</strong>,{' '}
+                <strong>Simpan Data Admin ke Sheet</strong>, dan{' '}
                 <strong>Publikasikan Sekarang</strong>.
               </li>
             </ol>
-          )}
-        </div>
+
+            <div className="rounded-lg border border-slate-200 bg-slate-50">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-3.5 py-2.5">
+                <span className="font-mono text-xs font-semibold text-slate-800">
+                  Code.gs (mendukung Publikasikan + Simpan/Muat Data Admin)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyScriptCode()}
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-100 whitespace-nowrap"
+                >
+                  {copiedScriptCode ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-emerald-700" />
+                      <span className="text-emerald-800">Kode Tersalin</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" />
+                      <span>Salin Kode Apps Script</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {fallbackScriptCopy ? (
+                <div className="p-3">
+                  <textarea
+                    ref={scriptCodeTextareaRef}
+                    readOnly
+                    rows={14}
+                    value={APPS_SCRIPT_CODE_TEMPLATE}
+                    onFocus={(e) => e.currentTarget.select()}
+                    className="w-full rounded-md border border-slate-300 bg-white p-2.5 font-mono text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+                  />
+                </div>
+              ) : (
+                <pre className="max-h-80 overflow-auto p-3.5 font-mono text-xs leading-relaxed text-slate-800">
+                  <code>{APPS_SCRIPT_CODE_TEMPLATE}</code>
+                </pre>
+              )}
+            </div>
+          </div>
+        )}
       </section>
+
+      <ConfirmDialog
+        open={pendingCloudLoad !== null}
+        title="Muat Data Admin dari Google Sheet?"
+        description={cloudPreviewDescription}
+        confirmLabel="Ya, Terapkan Data"
+        cancelLabel="Batal"
+        variant="primary"
+        onConfirm={handleConfirmApplyCloudLoad}
+        onCancel={() => setPendingCloudLoad(null)}
+      />
     </div>
   );
 }

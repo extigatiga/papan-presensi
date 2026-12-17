@@ -2,9 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   AturanHariLibur,
   CadanganSebelumRestore,
+  DataAdminCloud,
   DataAplikasi,
   Pegawai,
   StatusPublikasi,
+  StatusSinkronAdmin,
   ToastMessage,
   ToastType,
 } from './types';
@@ -18,10 +20,13 @@ import {
 } from './auth';
 import {
   getPublicBoardHash,
+  hitungHashDataAdmin,
   hitungHashKontenSnapshot,
   loadKonfigurasiAppsScript,
   loadStatusPublikasi,
+  loadStatusSinkronAdmin,
   saveStatusPublikasi,
+  saveStatusSinkronAdmin,
 } from './publish';
 import { PublicBoardView } from './components/PublicBoardView';
 import { AdminLoginView } from './components/AdminLoginView';
@@ -67,6 +72,11 @@ function AdminWorkspace({ onNavigateToPublic }: { onNavigateToPublic: () => void
   );
   const [currentContentHash, setCurrentContentHash] = useState<string | null>(null);
 
+  const [statusSinkronAdmin, setStatusSinkronAdmin] = useState<StatusSinkronAdmin>(() =>
+    loadStatusSinkronAdmin()
+  );
+  const [currentAdminHash, setCurrentAdminHash] = useState<string | null>(null);
+
   const [isAdminLoggedIn, setIsAdminLoggedIn] = useState<boolean>(() => {
     const session = getValidAdminSession();
     return session !== null && hasAdminAccount(initialBoot.data.pengaturan);
@@ -75,14 +85,17 @@ function AdminWorkspace({ onNavigateToPublic }: { onNavigateToPublic: () => void
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const lastTouchRef = useRef<number>(0);
 
-  // Hitung hash isi snapshot publik saat data berubah untuk mendeteksi perubahan belum dipublikasikan
+  // Hitung hash isi snapshot publik dan data admin saat data berubah
   useEffect(() => {
     let cancelled = false;
-    void hitungHashKontenSnapshot(data).then((hash) => {
-      if (!cancelled) {
-        setCurrentContentHash(hash);
+    void Promise.all([hitungHashKontenSnapshot(data), hitungHashDataAdmin(data)]).then(
+      ([publicHash, adminHash]) => {
+        if (!cancelled) {
+          setCurrentContentHash(publicHash);
+          setCurrentAdminHash(adminHash);
+        }
       }
-    });
+    );
     return () => {
       cancelled = true;
     };
@@ -91,6 +104,10 @@ function AdminWorkspace({ onNavigateToPublic }: { onNavigateToPublic: () => void
   const adaPerubahanBelumDipublikasikan =
     statusPublikasi.hashTerakhir === null ||
     (currentContentHash !== null && currentContentHash !== statusPublikasi.hashTerakhir);
+
+  const adaPerubahanAdminBelumDisimpan =
+    statusSinkronAdmin.hashTerakhir === null ||
+    (currentAdminHash !== null && currentAdminHash !== statusSinkronAdmin.hashTerakhir);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -318,6 +335,64 @@ function AdminWorkspace({ onNavigateToPublic }: { onNavigateToPublic: () => void
     [data]
   );
 
+  const handleMarkAdminSynced = useCallback(
+    (waktuIso: string) => {
+      void hitungHashDataAdmin(data).then((hash) => {
+        const nextStatus: StatusSinkronAdmin = {
+          terakhirDisimpan: waktuIso,
+          hashTerakhir: hash,
+        };
+        setCurrentAdminHash(hash);
+        setStatusSinkronAdmin(nextStatus);
+        saveStatusSinkronAdmin(nextStatus);
+      });
+    },
+    [data]
+  );
+
+  const handleApplyCloudAdminData = useCallback(
+    (cloudData: DataAdminCloud, disimpanPada: string | null) => {
+      const preSaveResult = localStorageAdapter.savePreRestoreBackup(data);
+      if (!preSaveResult.ok && preSaveResult.error) {
+        notify('error', preSaveResult.error);
+      } else {
+        setPreRestoreBackup(localStorageAdapter.loadPreRestoreBackup());
+      }
+
+      // Pertahankan akun login admin lokal & riwayat backup lokal perangkat ini
+      const nextData: DataAplikasi = {
+        versi: 2,
+        pegawai: cloudData.pegawai,
+        kategoriAbsen: cloudData.kategoriAbsen,
+        pengaturan: {
+          ...cloudData.pengaturan,
+          adminUser: data.pengaturan.adminUser,
+          adminPassHash: data.pengaturan.adminPassHash,
+          adminSalt: data.pengaturan.adminSalt,
+          terakhirBackup: data.pengaturan.terakhirBackup,
+        },
+      };
+
+      persistData(nextData);
+
+      void hitungHashDataAdmin(nextData).then((hash) => {
+        const nextSyncStatus: StatusSinkronAdmin = {
+          terakhirDisimpan: disimpanPada ?? new Date().toISOString(),
+          hashTerakhir: hash,
+        };
+        setCurrentAdminHash(hash);
+        setStatusSinkronAdmin(nextSyncStatus);
+        saveStatusSinkronAdmin(nextSyncStatus);
+      });
+
+      notify(
+        'success',
+        'Data admin berhasil dimuat dari Google Sheet. Data sebelumnya tersimpan di cadangan sebelum restore.'
+      );
+    },
+    [data, notify, persistData]
+  );
+
   return (
     <>
       {!isAdminLoggedIn ? (
@@ -333,6 +408,8 @@ function AdminWorkspace({ onNavigateToPublic }: { onNavigateToPublic: () => void
           preRestoreBackup={preRestoreBackup}
           statusPublikasi={statusPublikasi}
           adaPerubahanBelumDipublikasikan={adaPerubahanBelumDipublikasikan}
+          statusSinkronAdmin={statusSinkronAdmin}
+          adaPerubahanAdminBelumDisimpan={adaPerubahanAdminBelumDisimpan}
           storageWarning={storageWarning}
           onChangePegawai={handleChangePegawai}
           onUpdateCategoriesAndEmployees={handleUpdateCategoriesAndEmployees}
@@ -344,6 +421,8 @@ function AdminWorkspace({ onNavigateToPublic }: { onNavigateToPublic: () => void
           onSaveReportTitle={handleSaveReportTitle}
           onChangePassword={handleChangePassword}
           onMarkPublished={handleMarkPublished}
+          onMarkAdminSynced={handleMarkAdminSynced}
+          onApplyCloudAdminData={handleApplyCloudAdminData}
           onOpenPublicBoard={onNavigateToPublic}
           onLogout={handleLogout}
           onNotify={notify}

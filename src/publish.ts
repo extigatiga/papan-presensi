@@ -1,15 +1,22 @@
 import type {
+  DataAdminCloud,
   DataAplikasi,
   KonfigurasiAppsScript,
   PegawaiPublik,
   SnapshotPublik,
   SnapshotPublikPayload,
   StatusPublikasi,
+  StatusSinkronAdmin,
 } from './types';
-import { DEFAULT_NAMA_PAPAN, validateAturanHariLibur } from './storage';
+import {
+  DEFAULT_NAMA_PAPAN,
+  validateAturanHariLibur,
+  validateDataAplikasi,
+} from './storage';
 import { ZONA_WAKTU_WITA } from './waktu';
 
 const PUBLISH_STATUS_KEY = 'papan_kehadiran_status_publikasi_v1';
+const ADMIN_SYNC_STATUS_KEY = 'papan_kehadiran_status_sinkron_admin_v1';
 const ADMIN_SCRIPT_URL_KEY = 'papan_kehadiran_apps_script_url_v1';
 const ADMIN_SCRIPT_KEY_KEY = 'papan_kehadiran_apps_script_key_v1';
 const PUBLIC_READER_SCRIPT_URL_KEY = 'papan_kehadiran_publik_skrip_url_v1';
@@ -478,6 +485,7 @@ export async function publikasikanKeAppsScript(
         'Content-Type': 'text/plain;charset=utf-8',
       },
       body: JSON.stringify({
+        aksi: 'publikasikan',
         kunci: kunciRahasia,
         data: payload,
       }),
@@ -528,6 +536,339 @@ export async function publikasikanKeAppsScript(
     return {
       ok: false,
       error: 'Balasan server skrip tidak memiliki status "ok" yang valid.',
+    };
+  } catch {
+    return {
+      ok: false,
+      error:
+        'Tidak ada koneksi internet atau alamat skrip tidak dapat dihubungi. Periksa jaringan dan alamat /exec Anda.',
+    };
+  }
+}
+
+/**
+ * Membangun payload data lengkap admin untuk disimpan ke Google Sheet.
+ * Hanya menyertakan data pegawai (termasuk tanggal absen & keterangan),
+ * kategori absen, hari libur, dan pengaturan tampilan.
+ * TIDAK pernah menyertakan kredensial login admin (adminUser/hash/salt),
+ * kunci rahasia, atau alamat skrip.
+ */
+export function buatPayloadDataAdmin(data: DataAplikasi): DataAdminCloud {
+  return {
+    versi: 2,
+    pegawai: data.pegawai.map((p) => ({
+      id: p.id,
+      nama: p.nama,
+      divisi: p.divisi,
+      hadir: p.hadir,
+      kategori: p.hadir ? null : p.kategori && p.kategori.trim() !== '' ? p.kategori.trim() : null,
+      tanggalAwal: p.hadir ? null : p.tanggalAwal,
+      tanggalAkhir: p.hadir ? null : p.tanggalAkhir,
+      keterangan: p.hadir ? '' : p.keterangan,
+      diperbaruiPada: p.diperbaruiPada,
+    })),
+    kategoriAbsen: [...data.kategoriAbsen],
+    pengaturan: {
+      namaPapan: data.pengaturan.namaPapan.trim() || DEFAULT_NAMA_PAPAN,
+      judulLaporan: data.pengaturan.judulLaporan.trim() || 'LAPORAN KEHADIRAN',
+      tampilkanKategori: true,
+      hariLiburMingguan: [...data.pengaturan.hariLiburMingguan],
+      liburKhusus: data.pengaturan.liburKhusus.map((item) => ({
+        tanggal: item.tanggal,
+        nama: item.nama,
+      })),
+      masukKhusus: [],
+    },
+  };
+}
+
+/**
+ * Menghitung hash isi data admin (tanpa timestamp simpan & tanpa kredensial login)
+ * untuk mendeteksi perubahan data pegawai/pengaturan yang belum disimpan ke Sheet.
+ */
+export async function hitungHashDataAdmin(data: DataAplikasi): Promise<string> {
+  const payload = buatPayloadDataAdmin(data);
+  const normalized = {
+    pegawai: payload.pegawai.map((p) => ({
+      id: p.id,
+      nama: p.nama,
+      divisi: p.divisi,
+      hadir: p.hadir,
+      kategori: p.kategori,
+      tanggalAwal: p.tanggalAwal,
+      tanggalAkhir: p.tanggalAkhir,
+      keterangan: p.keterangan,
+    })),
+    kategoriAbsen: payload.kategoriAbsen,
+    pengaturan: payload.pengaturan,
+  };
+  const serialized = JSON.stringify(normalized);
+
+  if (typeof crypto !== 'undefined' && crypto.subtle && typeof crypto.subtle.digest === 'function') {
+    const encoded = new TextEncoder().encode(serialized);
+    const digest = await crypto.subtle.digest('SHA-256', encoded);
+    return bytesToHex(new Uint8Array(digest));
+  }
+
+  return fallbackHashHex(serialized);
+}
+
+export function loadStatusSinkronAdmin(): StatusSinkronAdmin {
+  try {
+    const raw = window.localStorage.getItem(ADMIN_SYNC_STATUS_KEY);
+    if (!raw) {
+      return { terakhirDisimpan: null, hashTerakhir: null };
+    }
+    const parsed = JSON.parse(raw) as Partial<StatusSinkronAdmin>;
+    return {
+      terakhirDisimpan:
+        typeof parsed.terakhirDisimpan === 'string' ? parsed.terakhirDisimpan : null,
+      hashTerakhir: typeof parsed.hashTerakhir === 'string' ? parsed.hashTerakhir : null,
+    };
+  } catch {
+    return { terakhirDisimpan: null, hashTerakhir: null };
+  }
+}
+
+export function saveStatusSinkronAdmin(status: StatusSinkronAdmin): boolean {
+  try {
+    window.localStorage.setItem(ADMIN_SYNC_STATUS_KEY, JSON.stringify(status));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function validasiDataAdminCloud(
+  raw: unknown
+): { valid: true; data: DataAdminCloud; disimpanPada: string | null } | { valid: false; error: string } {
+  if (!isPlainObject(raw)) {
+    return { valid: false, error: 'Data admin dari Google Sheet bukan objek JSON yang valid.' };
+  }
+
+  const pengaturanRaw = isPlainObject(raw.pengaturan) ? raw.pengaturan : null;
+  if (!pengaturanRaw) {
+    return { valid: false, error: 'Field pengaturan pada data admin di Google Sheet tidak valid.' };
+  }
+
+  // Gunakan validator utama dengan kredensial lokal kosong agar struktur & tipe data terjamin aman
+  const synthetic = {
+    versi: raw.versi ?? 2,
+    pegawai: raw.pegawai,
+    kategoriAbsen: raw.kategoriAbsen,
+    pengaturan: {
+      ...pengaturanRaw,
+      adminUser: '',
+      adminPassHash: '',
+      adminSalt: '',
+      terakhirBackup: null,
+    },
+  };
+
+  const checked = validateDataAplikasi(synthetic);
+  if (!checked.valid) {
+    return { valid: false, error: `Data admin di Google Sheet tidak valid: ${checked.error}` };
+  }
+
+  const disimpanPada =
+    typeof raw.disimpanPada === 'string' && !Number.isNaN(Date.parse(raw.disimpanPada))
+      ? raw.disimpanPada
+      : null;
+
+  return {
+    valid: true,
+    disimpanPada,
+    data: {
+      versi: 2,
+      disimpanPada,
+      pegawai: checked.data.pegawai,
+      kategoriAbsen: checked.data.kategoriAbsen,
+      pengaturan: {
+        namaPapan: checked.data.pengaturan.namaPapan,
+        judulLaporan: checked.data.pengaturan.judulLaporan,
+        tampilkanKategori: true,
+        hariLiburMingguan: checked.data.pengaturan.hariLiburMingguan,
+        liburKhusus: checked.data.pengaturan.liburKhusus,
+        masukKhusus: [],
+      },
+    },
+  };
+}
+
+export type HasilSimpanAdmin =
+  | { ok: true; disimpanPada: string }
+  | { ok: false; error: string };
+
+/**
+ * Mengirim data lengkap admin (pegawai, tanggal absen, keterangan, kategori, hari libur, pengaturan)
+ * ke Google Apps Script untuk disimpan di tab DataAdmin & DaftarPegawai.
+ */
+export async function simpanDataAdminKeAppsScript(
+  alamatSkrip: string,
+  kunciRahasia: string,
+  data: DataAplikasi
+): Promise<HasilSimpanAdmin> {
+  const checked = validasiAlamatSkrip(alamatSkrip);
+  if (!checked.valid) {
+    return { ok: false, error: checked.error };
+  }
+
+  if (!kunciRahasia || kunciRahasia.trim() === '') {
+    return { ok: false, error: 'Kunci rahasia wajib diisi sebelum menyimpan data ke Google Sheet.' };
+  }
+
+  const payload = buatPayloadDataAdmin(data);
+
+  try {
+    const response = await fetch(checked.url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'text/plain;charset=utf-8',
+      },
+      body: JSON.stringify({
+        aksi: 'simpanAdmin',
+        kunci: kunciRahasia,
+        data: payload,
+      }),
+    });
+
+    if (!response.ok) {
+      return {
+        ok: false,
+        error: `Gagal menyimpan ke Google Sheet (status server ${response.status}).`,
+      };
+    }
+
+    const rawText = await response.text();
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      return {
+        ok: false,
+        error:
+          'Balasan server bukan JSON yang valid. Pastikan kode Apps Script terbaru sudah di-deploy ulang ("New deployment" atau versi baru).',
+      };
+    }
+
+    if (!isPlainObject(parsed)) {
+      return { ok: false, error: 'Format balasan server skrip tidak dikenali.' };
+    }
+
+    if (parsed.ok === true) {
+      const disimpanPada =
+        typeof parsed.disimpanPada === 'string' && !Number.isNaN(Date.parse(parsed.disimpanPada))
+          ? parsed.disimpanPada
+          : new Date().toISOString();
+      return { ok: true, disimpanPada };
+    }
+
+    if (parsed.ok === false) {
+      const galat =
+        typeof parsed.galat === 'string' && parsed.galat.trim() !== ''
+          ? parsed.galat.trim()
+          : 'Penyimpanan data admin ditolak oleh server skrip.';
+      return { ok: false, error: galat };
+    }
+
+    return { ok: false, error: 'Balasan server skrip tidak memiliki status "ok" yang valid.' };
+  } catch {
+    return {
+      ok: false,
+      error:
+        'Tidak ada koneksi internet atau alamat skrip tidak dapat dihubungi. Periksa jaringan dan alamat /exec Anda.',
+    };
+  }
+}
+
+export type HasilMuatAdmin =
+  | { ok: true; kosong: true }
+  | { ok: true; kosong: false; data: DataAdminCloud; disimpanPada: string | null }
+  | { ok: false; error: string };
+
+/**
+ * Memuat data lengkap admin dari Google Apps Script menggunakan POST + KUNCI
+ * (tidak memakai GET agar kunci rahasia tidak pernah masuk ke URL).
+ */
+export async function muatDataAdminDariAppsScript(
+  alamatSkrip: string,
+  kunciRahasia: string
+): Promise<HasilMuatAdmin> {
+  const checked = validasiAlamatSkrip(alamatSkrip);
+  if (!checked.valid) {
+    return { ok: false, error: checked.error };
+  }
+
+  if (!kunciRahasia || kunciRahasia.trim() === '') {
+    return { ok: false, error: 'Kunci rahasia wajib diisi untuk memuat data admin dari Google Sheet.' };
+  }
+
+  try {
+    const response = await fetch(checked.url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'text/plain;charset=utf-8',
+      },
+      body: JSON.stringify({
+        aksi: 'muatAdmin',
+        kunci: kunciRahasia,
+      }),
+    });
+
+    if (!response.ok) {
+      return {
+        ok: false,
+        error: `Gagal memuat dari Google Sheet (status server ${response.status}).`,
+      };
+    }
+
+    const rawText = await response.text();
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      return {
+        ok: false,
+        error:
+          'Balasan server bukan JSON yang valid. Pastikan kode Apps Script terbaru sudah di-deploy ulang.',
+      };
+    }
+
+    if (!isPlainObject(parsed)) {
+      return { ok: false, error: 'Format balasan server skrip tidak dikenali.' };
+    }
+
+    if (parsed.ok === false) {
+      const galat =
+        typeof parsed.galat === 'string' && parsed.galat.trim() !== ''
+          ? parsed.galat.trim()
+          : 'Permintaan memuat data admin ditolak oleh server skrip.';
+      return { ok: false, error: galat };
+    }
+
+    if (parsed.ok !== true) {
+      return { ok: false, error: 'Balasan server skrip tidak valid.' };
+    }
+
+    if (parsed.kosong === true || parsed.data === null || parsed.data === undefined) {
+      return { ok: true, kosong: true };
+    }
+
+    const validated = validasiDataAdminCloud(parsed.data);
+    if (!validated.valid) {
+      return { ok: false, error: validated.error };
+    }
+
+    const disimpanPada =
+      typeof parsed.disimpanPada === 'string' && !Number.isNaN(Date.parse(parsed.disimpanPada))
+        ? parsed.disimpanPada
+        : validated.disimpanPada;
+
+    return {
+      ok: true,
+      kosong: false,
+      data: validated.data,
+      disimpanPada,
     };
   } catch {
     return {

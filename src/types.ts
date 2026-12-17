@@ -98,6 +98,26 @@ export interface StatusPublikasi {
   hashTerakhir: string | null;
 }
 
+export interface StatusSinkronAdmin {
+  terakhirDisimpan: string | null;
+  hashTerakhir: string | null;
+}
+
+export interface DataAdminCloud {
+  versi: 2;
+  disimpanPada?: string | null;
+  pegawai: Pegawai[];
+  kategoriAbsen: string[];
+  pengaturan: {
+    namaPapan: string;
+    judulLaporan: string;
+    tampilkanKategori: boolean;
+    hariLiburMingguan: number[];
+    liburKhusus: LiburKhususItem[];
+    masukKhusus: MasukKhususItem[];
+  };
+}
+
 export interface KonfigurasiAppsScript {
   alamatSkrip: string;
   kunciRahasia: string;
